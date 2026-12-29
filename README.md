@@ -14,13 +14,12 @@
   <a href="README.zh-Hant.md">繁體中文</a>
 </p>
 
-<p align="center">
-  <a href="https://privygallery.cinmou.uk">Landing Page</a> ·
-  <a href="tools/vault-unpacker/">.vault Unpacker</a> ·
-  <a href="docs/vault-format.md">Backup Format</a> ·
-  <a href="SECURITY.md">Security</a> ·
-  <a href="PRIVACY.md">Privacy</a>
-</p>
+[![Website](https://img.shields.io/badge/Website-007AFF?style=for-the-badge)]([https://micago.cinmou.uk](https://privygallery.cinmou.uk))
+[![Privacy](https://img.shields.io/badge/Getting_started-0A1317?style=for-the-badge)](PRIVACY.md)
+[![Security](https://img.shields.io/badge/Security_model-31A24C?style=for-the-badge)](SECURITY.md)
+[![Backup Format](https://img.shields.io/badge/Remote_access-5D6C7B?style=for-the-badge)](docs/vault-format.md)
+[![Unpacker](https://img.shields.io/badge/Releases-B89B5E?style=for-the-badge)](tools/vault-unpacker/)
+
 
 <p align="center">
   <a href="https://apps.apple.com/us/app/id6765981187">
