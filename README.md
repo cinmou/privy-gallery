@@ -2,24 +2,22 @@
   <img src="Materials/images/app-icon.png" alt="PrivyGallery" width="120" />
 </p>
 
-<h1 align="center">PrivyGallery</h1>
+<div align="center">
 
-<p align="center">
-  <strong>Dual Space Vault</strong> — a local-first, encrypted home for the photos and videos you'd rather keep private.
-</p>
+# Privy Gallery
 
-<p align="center">
-  <strong>English</strong> ·
-  <a href="README.zh-Hans.md">简体中文</a> ·
-  <a href="README.zh-Hant.md">繁體中文</a>
+**English** · [简体中文](README.zh-Hans.md)
 
-  [![Website](https://img.shields.io/badge/Website-007AFF?style=for-the-badge)]([https://micago.cinmou.uk](https://privygallery.cinmou.uk))
-  [![Privacy](https://img.shields.io/badge/Getting_started-0A1317?style=for-the-badge)](PRIVACY.md)
-  [![Security](https://img.shields.io/badge/Security_model-31A24C?style=for-the-badge)](SECURITY.md)
-  [![Backup Format](https://img.shields.io/badge/Remote_access-5D6C7B?style=for-the-badge)](docs/vault-format.md)
-  [![Unpacker](https://img.shields.io/badge/Releases-B89B5E?style=for-the-badge)](tools/vault-unpacker/)
+*A local-first, encrypted home for the photos and videos.*
 
-</p>
+[![Website](https://img.shields.io/badge/Website-007AFF?style=for-the-badge)]([https://micago.cinmou.uk](https://privygallery.cinmou.uk))
+[![Privacy](https://img.shields.io/badge/Getting_started-0A1317?style=for-the-badge)](PRIVACY.md)
+[![Security](https://img.shields.io/badge/Security_model-31A24C?style=for-the-badge)](SECURITY.md)
+[![Backup Format](https://img.shields.io/badge/Remote_access-5D6C7B?style=for-the-badge)](docs/vault-format.md)
+[![Unpacker](https://img.shields.io/badge/Releases-B89B5E?style=for-the-badge)](tools/vault-unpacker/)
+
+</div>
+
 
 <p align="center">
   <a href="https://apps.apple.com/us/app/id6765981187">
