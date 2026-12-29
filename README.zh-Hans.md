@@ -54,6 +54,6 @@ PrivyGallery 是面向 iPhone、iPad 与 Mac Catalyst 的本地加密照片与�
 
 英语、英国英语、简体中文、繁体中文（台湾 / 香港）、德语、西班牙语、法语、意大利语、日语、韩语与俄语。
 
-## 许可
+## 许可协议
 
-[Apache License 2.0](LICENSE)。
+代码采用 [Apache License 2.0](LICENSE) 协议许可。
