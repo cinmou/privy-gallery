@@ -17,8 +17,8 @@ struct ResolvedQuickEntry: Equatable, Sendable {
 /// 仅保存在主应用沙盒 `UserDefaults.standard` 的私密归属表与控制中心目标配置。
 /// Widget 扩展侧完全不可见具体空间归属，防止长按编辑小组件或检查共享容器暴露双空间。
 enum QuickEntrySettingsStore {
-    private static let albumSpacesStorageKey = "PrivyGallery.WidgetFacadeAlbumSpaces.v1"
-    private static let controlCenterTargetSpaceKey = "PrivyGallery.ControlCenterTargetSpace.v1"
+    private static let albumSpacesStorageKey = AppSettingsKey.widgetFacadeAlbumSpaces
+    private static let controlCenterTargetSpaceKey = AppSettingsKey.controlCenterTargetSpace
 
     // MARK: - 控制中心目标空间
 
@@ -157,18 +157,12 @@ enum QuickEntrySettingsStore {
         let resolvedSharedDefaults = sharedDefaults ?? WidgetFacadeStore.appGroupDefaults()
 
         if !hasSurvivingSpace {
-            if let rootURL = WidgetFacadeStore.facadeAlbumsRootURL(containerURL: containerURL),
-               FileManager.default.fileExists(atPath: rootURL.path(percentEncoded: false)) {
-                try? FileManager.default.removeItem(at: rootURL)
-            }
-            if let resolvedSharedDefaults {
-                WidgetFacadeStore.savePublicAlbums([], defaults: resolvedSharedDefaults, reloadTimelines: false)
-                resolvedSharedDefaults.removeObject(forKey: QuickEntryConstants.handoffKindKey)
-                resolvedSharedDefaults.removeObject(forKey: QuickEntryConstants.handoffAlbumIDKey)
-                resolvedSharedDefaults.removeObject(forKey: QuickEntryConstants.handoffTimestampKey)
-                resolvedSharedDefaults.removeObject(forKey: QuickEntryConstants.legacyHandoffSlotKey)
-                resolvedSharedDefaults.removeObject(forKey: QuickEntryConstants.legacyHandoffTimestampKey)
-            }
+            WidgetFacadeStore.wipeAllFacadeData(
+                defaults: resolvedSharedDefaults,
+                containerURL: containerURL,
+                preserveProStatus: true,
+                reloadTimelines: false
+            )
             saveAlbumSpaces([:], defaults: defaults)
             setControlCenterTargetSpace(.followDefault, defaults: defaults)
             if reloadTimelines {

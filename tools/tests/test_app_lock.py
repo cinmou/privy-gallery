@@ -7,6 +7,7 @@ import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
+IN_MEMORY_KEYCHAIN = ROOT / 'tools/tests/helpers/in_memory_keychain.swift'
 fixtures = r'''
 import Foundation
 import LocalAuthentication
@@ -83,7 +84,7 @@ enum SpaceDeletionResult: Equatable { case deletedRemainingSpace; case resetToOn
     }
 }
 struct SharedState {
-    var currentTierRawValue = ""
+    var currentTierRawValue = 0
     var isSpaceBConfigured = false
     var spaceADisplayName = ""
     var spaceBDisplayName = ""
@@ -93,9 +94,9 @@ struct SharedState {
     var appState = SharedState()
 }
 @MainActor final class SubscriptionManager {
-    enum Tier: String {
-        case free
-        case fullMember
+    enum Tier: Int {
+        case free = 0
+        case fullMember = 1
     }
     static let shared = SubscriptionManager()
     var purchasedTier: Tier = .free
@@ -204,8 +205,14 @@ import Foundation
 
         // Verify facade album / blank widget / control center routing, membership gating, and isolation.
         session.handleScenePhaseChange(isActive: true)
-        let testDefaults = UserDefaults(suiteName: "privygallery.test.quickentry.\(UUID().uuidString)")!
-        let sharedDefaults = UserDefaults(suiteName: "privygallery.test.shared.\(UUID().uuidString)")!
+        let testSuiteName = "privygallery.test.quickentry.\(UUID().uuidString)"
+        let sharedSuiteName = "privygallery.test.shared.\(UUID().uuidString)"
+        let testDefaults = UserDefaults(suiteName: testSuiteName)!
+        let sharedDefaults = UserDefaults(suiteName: sharedSuiteName)!
+        defer {
+            testDefaults.removePersistentDomain(forName: testSuiteName)
+            sharedDefaults.removePersistentDomain(forName: sharedSuiteName)
+        }
         let tempContainerURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("privygallery-facade-test-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: tempContainerURL) }
@@ -463,12 +470,16 @@ import Foundation
         precondition(duoComplexSettings.resolvedSpace(for: satNoon, isInnerDisplay: true, supportsDisplaySplit: false, calendar: fixedCal) == .spaceA, "Non-Duo devices must ignore splitByDisplay")
 
         // Verify persistence round-trip & legacy scheduled migration.
-        let bioDefaults = UserDefaults(suiteName: "privygallery.test.bio.\(UUID().uuidString)")!
+        let bioSuiteName = "privygallery.test.bio.\(UUID().uuidString)"
+        let bioDefaults = UserDefaults(suiteName: bioSuiteName)!
+        defer { bioDefaults.removePersistentDomain(forName: bioSuiteName) }
         duoComplexSettings.save(to: bioDefaults)
         let loadedComplex = BiometricUnlockSettings.load(from: bioDefaults)
         precondition(loadedComplex == duoComplexSettings, "BiometricUnlockSettings must round-trip cleanly")
 
-        let legacyDefaults = UserDefaults(suiteName: "privygallery.test.bio.legacy.\(UUID().uuidString)")!
+        let legacySuiteName = "privygallery.test.bio.legacy.\(UUID().uuidString)"
+        let legacyDefaults = UserDefaults(suiteName: legacySuiteName)!
+        defer { legacyDefaults.removePersistentDomain(forName: legacySuiteName) }
         legacyDefaults.set(BiometricUnlockMode.scheduled.rawValue, forKey: AppSettingsKey.biometricUnlockMode)
         legacyDefaults.set(VaultSpaceKind.spaceA.rawValue, forKey: AppSettingsKey.biometricDefaultSpace)
         legacyDefaults.set(VaultSpaceKind.spaceA.rawValue, forKey: AppSettingsKey.biometricScheduledPrimarySpace)
@@ -478,7 +489,9 @@ import Foundation
         precondition(migratedLegacy.mode == .scheduled && migratedLegacy.manualSpace == .spaceB && migratedLegacy.scheduleRules.count == 1 && migratedLegacy.scheduleRules[0].outerSpace == .spaceA, "Legacy scheduled settings must keep outside-schedule opposite space behavior")
 
         // Verify Duo hinge fold-to-lock, nil ignoring, posture forwarding, and flip-to-lock with backup suppression.
-        let motionDefaults = UserDefaults(suiteName: "privygallery.test.motion.\(UUID().uuidString)")!
+        let motionSuiteName = "privygallery.test.motion.\(UUID().uuidString)"
+        let motionDefaults = UserDefaults(suiteName: motionSuiteName)!
+        defer { motionDefaults.removePersistentDomain(forName: motionSuiteName) }
         motionDefaults.set(true, forKey: AppSettingsKey.lockOnDuoFoldEnabled)
         motionDefaults.set(true, forKey: AppSettingsKey.lockOnFlipFaceDownEnabled)
         duoComplexSettings.save(to: motionDefaults)
@@ -547,6 +560,7 @@ with tempfile.TemporaryDirectory(prefix='privygallery-app-lock-') as folder:
     (folder / 'Session.swift').write_text((ROOT / 'SecurityFolder/App/AppSessionViewModel.swift').read_text())
     (folder / 'Checks.swift').write_text(checks)
     subprocess.run(['swiftc', '-parse-as-library', '-module-cache-path', str(folder / 'module-cache'),
+                    str(IN_MEMORY_KEYCHAIN),
                     str(folder / 'Fixtures.swift'), str(folder / 'Session.swift'),
                     str(ROOT / 'SecurityFolder/Core/Models/AppPasscodeKind.swift'),
                     str(ROOT / 'SecurityFolder/Core/Models/VaultSpaceKind.swift'),
@@ -561,109 +575,6 @@ with tempfile.TemporaryDirectory(prefix='privygallery-app-lock-') as folder:
 # Second suite: real AppLockService + real VaultCryptoService + real QuickEntrySettingsStore + real SpaceDisplaySettings
 space_deletion_fixtures = r'''
 import Foundation
-import Security
-
-// In-memory Keychain shadowing Security.SecItem* so tests exercise real VaultCryptoService & AppLockService
-// without touching the host macOS login keychain or requiring code-signing entitlements.
-final class InMemoryKeychain {
-    static let shared = InMemoryKeychain()
-    private let lock = NSLock()
-    private var store: [String: Data] = [:]
-
-    private func compositeKey(service: String, account: String) -> String {
-        "\(service)::\(account)"
-    }
-
-    func reset() {
-        lock.lock()
-        defer { lock.unlock() }
-        store.removeAll()
-    }
-
-    func add(_ query: CFDictionary) -> OSStatus {
-        guard let dict = query as? [String: Any],
-              let service = dict[kSecAttrService as String] as? String,
-              let account = dict[kSecAttrAccount as String] as? String,
-              let value = dict[kSecValueData as String] as? Data else {
-            return errSecParam
-        }
-        lock.lock()
-        defer { lock.unlock() }
-        let key = compositeKey(service: service, account: account)
-        if store[key] != nil { return errSecDuplicateItem }
-        store[key] = value
-        return errSecSuccess
-    }
-
-    func update(_ query: CFDictionary, _ attributes: CFDictionary) -> OSStatus {
-        guard let dict = query as? [String: Any],
-              let service = dict[kSecAttrService as String] as? String,
-              let account = dict[kSecAttrAccount as String] as? String,
-              let updates = attributes as? [String: Any],
-              let value = updates[kSecValueData as String] as? Data else {
-            return errSecParam
-        }
-        lock.lock()
-        defer { lock.unlock() }
-        let key = compositeKey(service: service, account: account)
-        guard store[key] != nil else { return errSecItemNotFound }
-        store[key] = value
-        return errSecSuccess
-    }
-
-    func copyMatching(_ query: CFDictionary, _ result: UnsafeMutablePointer<CFTypeRef?>?) -> OSStatus {
-        guard let dict = query as? [String: Any],
-              let service = dict[kSecAttrService as String] as? String,
-              let account = dict[kSecAttrAccount as String] as? String else {
-            return errSecParam
-        }
-        lock.lock()
-        defer { lock.unlock() }
-        let key = compositeKey(service: service, account: account)
-        guard let value = store[key] else { return errSecItemNotFound }
-        if (dict[kSecReturnData as String] as? Bool) == true {
-            result?.pointee = value as CFData
-        }
-        return errSecSuccess
-    }
-
-    func delete(_ query: CFDictionary) -> OSStatus {
-        guard let dict = query as? [String: Any],
-              let service = dict[kSecAttrService as String] as? String else {
-            return errSecParam
-        }
-        lock.lock()
-        defer { lock.unlock() }
-        if let account = dict[kSecAttrAccount as String] as? String {
-            let key = compositeKey(service: service, account: account)
-            return store.removeValue(forKey: key) != nil ? errSecSuccess : errSecItemNotFound
-        }
-        let prefix = "\(service)::"
-        let matchingKeys = store.keys.filter { $0.hasPrefix(prefix) }
-        matchingKeys.forEach { store.removeValue(forKey: $0) }
-        return matchingKeys.isEmpty ? errSecItemNotFound : errSecSuccess
-    }
-
-    func exists(service: String, account: String) -> Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        return store[compositeKey(service: service, account: account)] != nil
-    }
-}
-
-func SecItemAdd(_ attributes: CFDictionary, _ result: UnsafeMutablePointer<CFTypeRef?>?) -> OSStatus {
-    InMemoryKeychain.shared.add(attributes)
-}
-func SecItemUpdate(_ query: CFDictionary, _ attributesToUpdate: CFDictionary) -> OSStatus {
-    InMemoryKeychain.shared.update(query, attributesToUpdate)
-}
-func SecItemCopyMatching(_ query: CFDictionary, _ result: UnsafeMutablePointer<CFTypeRef?>?) -> OSStatus {
-    InMemoryKeychain.shared.copyMatching(query, result)
-}
-@discardableResult
-func SecItemDelete(_ query: CFDictionary) -> OSStatus {
-    InMemoryKeychain.shared.delete(query)
-}
 
 final class MediaThumbnailService {
     static let shared = MediaThumbnailService()
@@ -743,8 +654,14 @@ import Foundation
         let vaultService = "com.cinmouice.SecurityFolder.vault"
         let promotedSaltAccount = "space.spaceA.promoted.salt"
 
-        let defaults = UserDefaults(suiteName: "privygallery.test.spacedel.\(UUID().uuidString)")!
-        let sharedDefaults = UserDefaults(suiteName: "privygallery.test.spacedel.shared.\(UUID().uuidString)")!
+        let defaultsSuiteName = "privygallery.test.spacedel.\(UUID().uuidString)"
+        let sharedDefaultsSuiteName = "privygallery.test.spacedel.shared.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: defaultsSuiteName)!
+        let sharedDefaults = UserDefaults(suiteName: sharedDefaultsSuiteName)!
+        defer {
+            defaults.removePersistentDomain(forName: defaultsSuiteName)
+            sharedDefaults.removePersistentDomain(forName: sharedDefaultsSuiteName)
+        }
         let widgetContainer = fm.temporaryDirectory.appendingPathComponent("privygallery-spacedel-widgets-\(UUID().uuidString)", isDirectory: true)
         defer { try? fm.removeItem(at: widgetContainer) }
 
@@ -938,7 +855,9 @@ import Foundation
         )
 
         // Fresh install (!hasInstallMarker) must clear CachedMembershipStore, widget Pro flag, and shared import tier.
-        let freshInstallDefaults = UserDefaults(suiteName: "privygallery.test.freshinstall.\(UUID().uuidString)")!
+        let freshInstallSuiteName = "privygallery.test.freshinstall.\(UUID().uuidString)"
+        let freshInstallDefaults = UserDefaults(suiteName: freshInstallSuiteName)!
+        defer { freshInstallDefaults.removePersistentDomain(forName: freshInstallSuiteName) }
         let freshLockService = AppLockService(cryptoService: crypto, defaults: freshInstallDefaults, applicationSupportDirectory: appSupport)
         freshLockService.reconcilePersistentSecurityState(sharedDefaults: sharedDefaults)
         precondition(
@@ -962,6 +881,7 @@ with tempfile.TemporaryDirectory(prefix='privygallery-space-deletion-') as folde
     (folder / 'Fixtures.swift').write_text(space_deletion_fixtures)
     (folder / 'Checks.swift').write_text(space_deletion_checks)
     subprocess.run(['swiftc', '-parse-as-library', '-module-cache-path', str(folder / 'module-cache'),
+                    str(IN_MEMORY_KEYCHAIN),
                     str(folder / 'Fixtures.swift'),
                     str(ROOT / 'SecurityFolder/Core/Services/VaultCryptoService.swift'),
                     str(ROOT / 'SecurityFolder/Core/Services/AppLockService.swift'),
@@ -1161,114 +1081,6 @@ with tempfile.TemporaryDirectory(prefix='privygallery-widget-render-') as folder
 
 membership_cache_fixtures = r'''
 import Foundation
-import Security
-
-final class MembershipTestKeychain {
-    static let shared = MembershipTestKeychain()
-    private let lock = NSLock()
-    private var store: [String: (data: Data, accessible: String?)] = [:]
-
-    private func compositeKey(service: String, account: String) -> String {
-        "\(service)::\(account)"
-    }
-
-    func reset() {
-        lock.lock()
-        defer { lock.unlock() }
-        store.removeAll()
-    }
-
-    func add(_ query: CFDictionary) -> OSStatus {
-        guard let dict = query as? [String: Any],
-              let service = dict[kSecAttrService as String] as? String,
-              let account = dict[kSecAttrAccount as String] as? String,
-              let value = dict[kSecValueData as String] as? Data else {
-            return errSecParam
-        }
-        lock.lock()
-        defer { lock.unlock() }
-        let key = compositeKey(service: service, account: account)
-        if store[key] != nil { return errSecDuplicateItem }
-        store[key] = (value, dict[kSecAttrAccessible as String] as? String)
-        return errSecSuccess
-    }
-
-    func update(_ query: CFDictionary, _ attributes: CFDictionary) -> OSStatus {
-        guard let dict = query as? [String: Any],
-              let service = dict[kSecAttrService as String] as? String,
-              let account = dict[kSecAttrAccount as String] as? String,
-              let updates = attributes as? [String: Any],
-              let value = updates[kSecValueData as String] as? Data else {
-            return errSecParam
-        }
-        lock.lock()
-        defer { lock.unlock() }
-        let key = compositeKey(service: service, account: account)
-        guard let existing = store[key] else { return errSecItemNotFound }
-        let accessible = (updates[kSecAttrAccessible as String] as? String) ?? existing.accessible
-        store[key] = (value, accessible)
-        return errSecSuccess
-    }
-
-    func copyMatching(_ query: CFDictionary, _ result: UnsafeMutablePointer<CFTypeRef?>?) -> OSStatus {
-        guard let dict = query as? [String: Any],
-              let service = dict[kSecAttrService as String] as? String,
-              let account = dict[kSecAttrAccount as String] as? String else {
-            return errSecParam
-        }
-        lock.lock()
-        defer { lock.unlock() }
-        let key = compositeKey(service: service, account: account)
-        guard let entry = store[key] else { return errSecItemNotFound }
-        if (dict[kSecReturnData as String] as? Bool) == true {
-            result?.pointee = entry.data as CFData
-        }
-        return errSecSuccess
-    }
-
-    func delete(_ query: CFDictionary) -> OSStatus {
-        guard let dict = query as? [String: Any],
-              let service = dict[kSecAttrService as String] as? String else {
-            return errSecParam
-        }
-        lock.lock()
-        defer { lock.unlock() }
-        if let account = dict[kSecAttrAccount as String] as? String {
-            let key = compositeKey(service: service, account: account)
-            return store.removeValue(forKey: key) != nil ? errSecSuccess : errSecItemNotFound
-        }
-        let prefix = "\(service)::"
-        let matchingKeys = store.keys.filter { $0.hasPrefix(prefix) }
-        matchingKeys.forEach { store.removeValue(forKey: $0) }
-        return matchingKeys.isEmpty ? errSecItemNotFound : errSecSuccess
-    }
-
-    func accessible(service: String, account: String) -> String? {
-        lock.lock()
-        defer { lock.unlock() }
-        return store[compositeKey(service: service, account: account)]?.accessible
-    }
-
-    func exists(service: String, account: String) -> Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        return store[compositeKey(service: service, account: account)] != nil
-    }
-}
-
-func SecItemAdd(_ attributes: CFDictionary, _ result: UnsafeMutablePointer<CFTypeRef?>?) -> OSStatus {
-    MembershipTestKeychain.shared.add(attributes)
-}
-func SecItemUpdate(_ query: CFDictionary, _ attributesToUpdate: CFDictionary) -> OSStatus {
-    MembershipTestKeychain.shared.update(query, attributesToUpdate)
-}
-func SecItemCopyMatching(_ query: CFDictionary, _ result: UnsafeMutablePointer<CFTypeRef?>?) -> OSStatus {
-    MembershipTestKeychain.shared.copyMatching(query, result)
-}
-@discardableResult
-func SecItemDelete(_ query: CFDictionary) -> OSStatus {
-    MembershipTestKeychain.shared.delete(query)
-}
 
 struct SharedImportAppState {
     var currentTierRawValue: Int = 0
@@ -1320,12 +1132,14 @@ import Security
 struct MembershipCacheChecks {
     @MainActor
     static func main() async {
-        MembershipTestKeychain.shared.reset()
+        InMemoryKeychain.shared.reset()
         WidgetFacadeStore.resetForTesting()
         SharedImportStore.shared.appState = SharedImportAppState(currentTierRawValue: 0)
 
         let store = CachedMembershipStore.shared
-        let defaults = UserDefaults(suiteName: "privygallery.test.membership.\(UUID().uuidString)")!
+        let membershipSuiteName = "privygallery.test.membership.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: membershipSuiteName)!
+        defer { defaults.removePersistentDomain(forName: membershipSuiteName) }
         let baseDate = Date(timeIntervalSince1970: 1_770_000_000)
         let proProductID = MembershipProductKind.fullMember.rawValue
 
@@ -1370,14 +1184,14 @@ struct MembershipCacheChecks {
             environment: .production
         ), "Verified purchase must persist exact CachedMembershipRecord with environment")
         precondition(
-            MembershipTestKeychain.shared.exists(
+            InMemoryKeychain.shared.exists(
                 service: "com.cinmouice.MediaVault.membership",
                 account: "verifiedProPurchase.v1"
             ),
             "Membership cache must use dedicated Keychain service and account"
         )
         precondition(
-            MembershipTestKeychain.shared.accessible(
+            InMemoryKeychain.shared.accessible(
                 service: "com.cinmouice.MediaVault.membership",
                 account: "verifiedProPurchase.v1"
             ) == (kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly as String),
@@ -1601,6 +1415,7 @@ with tempfile.TemporaryDirectory(prefix='privygallery-membership-cache-') as fol
         '-L', ios_support_lib,
         '-Xlinker', '-rpath', '-Xlinker', '/System/iOSSupport/System/Library/Frameworks',
         '-module-cache-path', str(folder / 'module-cache'),
+        str(IN_MEMORY_KEYCHAIN),
         str(folder / 'Fixtures.swift'),
         str(ROOT / 'SecurityFolder/Core/Models/AppSettingsKey.swift'),
         str(ROOT / 'SecurityFolder/Features/Settings/Models/SubscriptionManager.swift'),
@@ -1608,3 +1423,73 @@ with tempfile.TemporaryDirectory(prefix='privygallery-membership-cache-') as fol
         '-o', str(folder / 'membership_cache_checks'),
     ], check=True)
     subprocess.run([str(folder / 'membership_cache_checks')], check=True)
+
+# Fifth suite: real Share/SharedImportSupport.swift quota, wipe isolation, and space-deletion display name promotion
+shared_import_checks = r'''
+import Foundation
+import UniformTypeIdentifiers
+
+@main struct SharedImportChecks {
+    static func main() throws {
+        let fm = FileManager.default
+        let container = fm.temporaryDirectory.appendingPathComponent("privygallery-share-test-\(UUID().uuidString)", isDirectory: true)
+        try fm.createDirectory(at: container, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: container) }
+
+        let suiteName = "privygallery.test.share.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let store = SharedImportStore(containerURL: container, defaults: defaults)
+        defaults.set("keep-me", forKey: "WidgetFacade.unrelatedKey")
+
+        store.appState = SharedImportAppState(
+            currentTierRawValue: 0,
+            spaceACount: 10,
+            spaceBCount: 8,
+            isSpaceBConfigured: true,
+            spaceADisplayName: "Alpha",
+            spaceBDisplayName: "Beta"
+        )
+
+        // 18 stored items + 2 new = 20 (allowed), then enqueue 1 item -> 19 total -> 2 more must fail free limit.
+        try store.validateCanAccept(itemCount: 2, into: .spaceA)
+        let sampleFile = container.appendingPathComponent("sample.jpg")
+        try Data("jpg".utf8).write(to: sampleFile)
+        _ = try store.enqueueFile(at: sampleFile, originalFilename: "sample.jpg", contentType: .jpeg, space: .spaceB)
+
+        do {
+            try store.validateCanAccept(itemCount: 2, into: .spaceA)
+            fatalError("Expected free limit exceeded when pendingEntries pushes total over 20")
+        } catch SharedImportError.freeLimitExceeded {
+            // expected
+        }
+        try store.validateCanAccept(itemCount: 1, into: .spaceA)
+
+        // Deleting Space A must promote Space B's display name and pending entry to Space A.
+        store.handleSpaceDeletion(deletedSpace: .spaceA, hasSurvivingSpace: true)
+        precondition(store.appState.spaceADisplayName == "Beta", "Deleting Space A must promote Space B display name")
+        precondition(!store.appState.isSpaceBConfigured && store.appState.spaceACount == 8 && store.appState.spaceBCount == 0)
+        precondition(store.pendingEntries.count == 1 && store.pendingEntries[0].spaceRawValue == SharedImportSpace.spaceA.rawValue)
+
+        // wipeAll() must clear SharedImportAppState & queue without wiping unrelated App Group keys.
+        store.wipeAll()
+        precondition(store.pendingEntries.isEmpty)
+        precondition(defaults.string(forKey: "WidgetFacade.unrelatedKey") == "keep-me", "wipeAll must preserve unrelated App Group keys")
+        print("Shared import queue, quota, promotion, and wipe isolation regressions passed")
+    }
+}
+'''
+
+with tempfile.TemporaryDirectory(prefix='privygallery-shared-import-') as folder:
+    folder = Path(folder)
+    (folder / 'Checks.swift').write_text(shared_import_checks)
+    subprocess.run([
+        'xcrun', 'swiftc',
+        '-parse-as-library',
+        '-module-cache-path', str(folder / 'module-cache'),
+        str(ROOT / 'Share/SharedImportSupport.swift'),
+        str(folder / 'Checks.swift'),
+        '-o', str(folder / 'shared_import_checks'),
+    ], check=True)
+    subprocess.run([str(folder / 'shared_import_checks')], check=True)

@@ -29,9 +29,13 @@ struct StealthAlbumWidgetEntry: TimelineEntry {
     let content: Content
 
     static var placeholder: StealthAlbumWidgetEntry {
+        makeProEmpty(date: .now)
+    }
+
+    static func makeProEmpty(date: Date) -> StealthAlbumWidgetEntry {
         #if targetEnvironment(macCatalyst)
         StealthAlbumWidgetEntry(
-            date: .now,
+            date: date,
             destinationURL: QuickEntrySharedHandoff.makeBlankWidgetURL(),
             content: .textCard(
                 title: String(localized: "快速打开"),
@@ -40,7 +44,7 @@ struct StealthAlbumWidgetEntry: TimelineEntry {
         )
         #else
         StealthAlbumWidgetEntry(
-            date: .now,
+            date: date,
             destinationURL: QuickEntrySharedHandoff.makeDisguiseCameraWidgetURL(),
             content: .textCard(
                 title: String(localized: "快速打开相机"),
@@ -70,86 +74,90 @@ struct StealthAlbumTimelineProvider: AppIntentTimelineProvider {
 
     func timeline(for configuration: StealthAlbumWidgetIntent, in context: Context) async -> Timeline<StealthAlbumWidgetEntry> {
         let now = Date.now
-        let isPro = WidgetFacadeStore.isProUnlocked()
+        switch resolveAlbum(for: configuration, date: now) {
+        case let .fallback(entry):
+            return Timeline(entries: [entry], policy: .never)
+        case let .album(album):
+            let borderStyle = configuration.frameStyle.resolved(fallback: album.borderStyle)
+            let destinationURL = QuickEntrySharedHandoff.makeFacadeAlbumURL(albumID: album.id)
+            let photoPointSize = Self.photoPointSize(
+                for: context.family,
+                displaySize: context.displaySize,
+                borderStyle: borderStyle
+            )
 
-        guard isPro else {
-            return Timeline(entries: [makeNonProEntry(date: now)], policy: .never)
+            guard let intervalSeconds = album.rotationInterval.seconds,
+                  album.photos.count > 1 else {
+                if let image = firstDecodableImage(in: album, photoPointSize: photoPointSize) {
+                    let entry = StealthAlbumWidgetEntry(
+                        date: now,
+                        destinationURL: destinationURL,
+                        content: .photo(image: image, borderStyle: borderStyle)
+                    )
+                    return Timeline(entries: [entry], policy: .never)
+                }
+                return Timeline(entries: [.makeProEmpty(date: now)], policy: .never)
+            }
+
+            let decodedImages: [UIImage] = album.photos.compactMap { photo in
+                autoreleasepool {
+                    Self.loadDisplayImage(
+                        albumID: album.id,
+                        filename: photo.displayFilename,
+                        photoPointSize: photoPointSize
+                    )
+                }
+            }
+
+            guard !decodedImages.isEmpty else {
+                return Timeline(entries: [.makeProEmpty(date: now)], policy: .never)
+            }
+
+            if decodedImages.count == 1 {
+                let entry = StealthAlbumWidgetEntry(
+                    date: now,
+                    destinationURL: destinationURL,
+                    content: .photo(image: decodedImages[0], borderStyle: borderStyle)
+                )
+                return Timeline(entries: [entry], policy: .never)
+            }
+
+            // Keep timeline batch compact to stay safely within WidgetKit's ~30 MB memory ceiling,
+            // advancing the starting index by wall-clock slot so `.atEnd` refreshes rotate seamlessly.
+            let startSlot = max(0, Int(floor(now.timeIntervalSinceReferenceDate / intervalSeconds))) % decodedImages.count
+            let entryCount = min(decodedImages.count, 6)
+            let entries: [StealthAlbumWidgetEntry] = (0..<entryCount).map { step in
+                StealthAlbumWidgetEntry(
+                    date: now.addingTimeInterval(Double(step) * intervalSeconds),
+                    destinationURL: destinationURL,
+                    content: .photo(
+                        image: decodedImages[(startSlot + step) % decodedImages.count],
+                        borderStyle: borderStyle
+                    )
+                )
+            }
+
+            return Timeline(entries: entries, policy: .atEnd)
         }
+    }
 
+    private enum ResolvedAlbum {
+        case fallback(StealthAlbumWidgetEntry)
+        case album(WidgetFacadePublicAlbum)
+    }
+
+    private func resolveAlbum(for configuration: StealthAlbumWidgetIntent, date: Date) -> ResolvedAlbum {
+        guard WidgetFacadeStore.isProUnlocked() else {
+            return .fallback(makeNonProEntry(date: date))
+        }
         guard let selectedAlbum = configuration.album,
               !selectedAlbum.isQuickLaunch,
               let albumID = selectedAlbum.albumUUID,
               let album = WidgetFacadeStore.publicAlbum(id: albumID),
               !album.photos.isEmpty else {
-            return Timeline(entries: [makeProEmptyEntry(date: now)], policy: .never)
+            return .fallback(.makeProEmpty(date: date))
         }
-
-        let borderStyle = configuration.frameStyle.resolved(fallback: album.borderStyle)
-        let destinationURL = QuickEntrySharedHandoff.makeFacadeAlbumURL(albumID: album.id)
-        let photoPointSize = Self.photoPointSize(
-            for: context.family,
-            displaySize: context.displaySize,
-            borderStyle: borderStyle
-        )
-
-        guard let intervalSeconds = album.rotationInterval.seconds,
-              album.photos.count > 1 else {
-            if let image = firstDecodableImage(in: album, photoPointSize: photoPointSize) {
-                let entry = StealthAlbumWidgetEntry(
-                    date: now,
-                    destinationURL: destinationURL,
-                    content: .photo(
-                        image: image,
-                        borderStyle: borderStyle
-                    )
-                )
-                return Timeline(entries: [entry], policy: .never)
-            }
-            return Timeline(entries: [makeProEmptyEntry(date: now)], policy: .never)
-        }
-
-        let decodedImages: [UIImage] = album.photos.compactMap { photo in
-            autoreleasepool {
-                Self.loadDisplayImage(
-                    albumID: album.id,
-                    filename: photo.displayFilename,
-                    photoPointSize: photoPointSize
-                )
-            }
-        }
-
-        guard !decodedImages.isEmpty else {
-            return Timeline(entries: [makeProEmptyEntry(date: now)], policy: .never)
-        }
-
-        if decodedImages.count == 1 {
-            let entry = StealthAlbumWidgetEntry(
-                date: now,
-                destinationURL: destinationURL,
-                content: .photo(
-                    image: decodedImages[0],
-                    borderStyle: borderStyle
-                )
-            )
-            return Timeline(entries: [entry], policy: .never)
-        }
-
-        // Keep timeline batch compact to stay safely within WidgetKit's ~30 MB memory ceiling,
-        // advancing the starting index by wall-clock slot so `.atEnd` refreshes rotate seamlessly.
-        let startSlot = max(0, Int(floor(now.timeIntervalSinceReferenceDate / intervalSeconds))) % decodedImages.count
-        let entryCount = min(decodedImages.count, 6)
-        let entries: [StealthAlbumWidgetEntry] = (0..<entryCount).map { step in
-            StealthAlbumWidgetEntry(
-                date: now.addingTimeInterval(Double(step) * intervalSeconds),
-                destinationURL: destinationURL,
-                content: .photo(
-                    image: decodedImages[(startSlot + step) % decodedImages.count],
-                    borderStyle: borderStyle
-                )
-            )
-        }
-
-        return Timeline(entries: entries, policy: .atEnd)
+        return .album(album)
     }
 
     private func makeSingleEntry(
@@ -158,60 +166,25 @@ struct StealthAlbumTimelineProvider: AppIntentTimelineProvider {
         displaySize: CGSize,
         now: Date
     ) -> StealthAlbumWidgetEntry {
-        let isPro = WidgetFacadeStore.isProUnlocked()
-
-        guard isPro else {
-            return makeNonProEntry(date: now)
-        }
-
-        guard let selectedAlbum = configuration.album,
-              !selectedAlbum.isQuickLaunch,
-              let albumID = selectedAlbum.albumUUID,
-              let album = WidgetFacadeStore.publicAlbum(id: albumID),
-              !album.photos.isEmpty else {
-            return makeProEmptyEntry(date: now)
-        }
-
-        let borderStyle = configuration.frameStyle.resolved(fallback: album.borderStyle)
-        let photoPointSize = Self.photoPointSize(
-            for: family,
-            displaySize: displaySize,
-            borderStyle: borderStyle
-        )
-        guard let image = firstDecodableImage(in: album, photoPointSize: photoPointSize) else {
-            return makeProEmptyEntry(date: now)
-        }
-
-        return StealthAlbumWidgetEntry(
-            date: now,
-            destinationURL: QuickEntrySharedHandoff.makeFacadeAlbumURL(albumID: album.id),
-            content: .photo(
-                image: image,
+        switch resolveAlbum(for: configuration, date: now) {
+        case let .fallback(entry):
+            return entry
+        case let .album(album):
+            let borderStyle = configuration.frameStyle.resolved(fallback: album.borderStyle)
+            let photoPointSize = Self.photoPointSize(
+                for: family,
+                displaySize: displaySize,
                 borderStyle: borderStyle
             )
-        )
-    }
-
-    private func makeProEmptyEntry(date: Date) -> StealthAlbumWidgetEntry {
-        #if targetEnvironment(macCatalyst)
-        StealthAlbumWidgetEntry(
-            date: date,
-            destinationURL: QuickEntrySharedHandoff.makeBlankWidgetURL(),
-            content: .textCard(
-                title: String(localized: "快速打开"),
-                subtitle: String(localized: "右键编辑选择相册")
+            guard let image = firstDecodableImage(in: album, photoPointSize: photoPointSize) else {
+                return .makeProEmpty(date: now)
+            }
+            return StealthAlbumWidgetEntry(
+                date: now,
+                destinationURL: QuickEntrySharedHandoff.makeFacadeAlbumURL(albumID: album.id),
+                content: .photo(image: image, borderStyle: borderStyle)
             )
-        )
-        #else
-        StealthAlbumWidgetEntry(
-            date: date,
-            destinationURL: QuickEntrySharedHandoff.makeDisguiseCameraWidgetURL(),
-            content: .textCard(
-                title: String(localized: "快速打开相机"),
-                subtitle: String(localized: "长按添加相册")
-            )
-        )
-        #endif
+        }
     }
 
     private func makeNonProEntry(date: Date) -> StealthAlbumWidgetEntry {

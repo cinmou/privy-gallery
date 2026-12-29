@@ -312,16 +312,7 @@ final class MediaLibraryViewModel: ObservableObject {
         guard let album = album(for: albumID) else {
             return MediaItemsPage(items: [], totalCount: 0)
         }
-        #if DEBUG
-        return MediaPerformanceLog.measure(
-            "viewModel.mediaItemsPage",
-            "album=\(MediaPerformanceLog.idHash(albumID)) limit=\(limit) totalItems=\(items.count)"
-        ) {
-            itemsPage(for: album, limit: limit)
-        }
-        #else
         return itemsPage(for: album, limit: limit)
-        #endif
     }
 
     func sortOption(for albumID: UUID) -> AlbumSortOption {
@@ -424,7 +415,7 @@ final class MediaLibraryViewModel: ObservableObject {
         album.colorRawValue = color?.rawValue
         do {
             try persistCurrentState()
-            refresh()
+            mediaPresentationRevision &+= 1
         } catch {
             album.colorRawValue = previousColor
             lastErrorMessage = error.localizedDescription
@@ -530,7 +521,7 @@ final class MediaLibraryViewModel: ObservableObject {
 
     func moveLibraryAlbums(from source: IndexSet, to destination: Int) {
         var ordered = orderedLibraryAlbums()
-        moveElements(in: &ordered, from: source, to: destination)
+        ordered.move(fromOffsets: source, toOffset: destination)
 
         for (index, album) in ordered.enumerated() {
             album.libraryOrderIndex = index
@@ -570,10 +561,10 @@ final class MediaLibraryViewModel: ObservableObject {
                 self.finishImport(with: summary)
             } catch is CancellationError {
                 guard self.lockGeneration == startLockGeneration else { return }
-                self.cancelImportState(message: String(localized: "导入已停止。"))
+                self.endImportWithError(String(localized: "导入已停止。"))
             } catch {
                 guard self.lockGeneration == startLockGeneration else { return }
-                self.failImport(with: error.localizedDescription)
+                self.endImportWithError(error.localizedDescription)
             }
         }
     }
@@ -607,10 +598,10 @@ final class MediaLibraryViewModel: ObservableObject {
                 self.finishImport(with: result.summary, importedSystemAssetIdentifiers: result.importedSystemAssetIdentifiers)
             } catch is CancellationError {
                 guard self.lockGeneration == startLockGeneration else { return }
-                self.cancelImportState(message: String(localized: "导入已停止。"))
+                self.endImportWithError(String(localized: "导入已停止。"))
             } catch {
                 guard self.lockGeneration == startLockGeneration else { return }
-                self.failImport(with: error.localizedDescription)
+                self.endImportWithError(error.localizedDescription)
             }
         }
     }
@@ -633,15 +624,7 @@ final class MediaLibraryViewModel: ObservableObject {
         if SubscriptionManager.shared.currentTier == .fullMember {
             return true
         }
-        let sharedState = SharedImportStore.shared.appState
-        let currentCount: Int
-        switch space {
-        case .spaceA:
-            currentCount = items.count + sharedState.spaceBCount
-        case .spaceB:
-            currentCount = sharedState.spaceACount + items.count
-        }
-        guard currentCount + reservedCaptureQuotaCount < SharedImportConstants.freeMediaLimit else {
+        guard combinedMediaCountAcrossSpaces + reservedCaptureQuotaCount < SharedImportConstants.freeMediaLimit else {
             return false
         }
         reservedCaptureQuotaCount += 1
@@ -769,38 +752,56 @@ final class MediaLibraryViewModel: ObservableObject {
         activeImportTask?.cancel()
     }
 
-    func exportItem(for itemID: UUID) -> ExportedMediaItem? {
-        guard let item = items.first(where: { $0.id == itemID }) else { return nil }
-        guard let stillURL = try? fileStorage.decryptedTemporaryURL(
-            for: item.relativePath,
-            originalFilename: item.originalFilename,
-            space: item.space
+    nonisolated private static func decryptExportItem(
+        from snapshot: ExportItemSnapshot,
+        using storage: VaultFileStorageService
+    ) -> ExportedMediaItem? {
+        guard let stillURL = try? storage.decryptedTemporaryURL(
+            for: snapshot.relativePath,
+            originalFilename: snapshot.originalFilename,
+            space: snapshot.space
         ), FileManager.default.fileExists(atPath: stillURL.path(percentEncoded: false)) else {
             return nil
         }
 
         var companionVideoURL: URL?
-        if let companionPath = item.livePhotoCompanionRelativePath {
+        if let companionPath = snapshot.companionRelativePath {
             let companionFilename = MediaExportSupport.companionExportFilename(
-                for: item.originalFilename,
+                for: snapshot.originalFilename,
                 companionRelativePath: companionPath
             )
-            if let decryptedCompanion = try? fileStorage.decryptedTemporaryURL(
+            if let decryptedCompanion = try? storage.decryptedTemporaryURL(
                 for: companionPath,
                 originalFilename: companionFilename,
-                space: item.space
+                space: snapshot.space
             ), FileManager.default.fileExists(atPath: decryptedCompanion.path(percentEncoded: false)) {
                 companionVideoURL = decryptedCompanion
             }
         }
 
-        item.lastExportedAt = .now
-        try? persistCurrentState()
         return ExportedMediaItem(
             stillURL: stillURL,
             companionVideoURL: companionVideoURL,
-            mediaKind: item.mediaKind
+            mediaKind: snapshot.mediaKind
         )
+    }
+
+    func exportItem(for itemID: UUID) -> ExportedMediaItem? {
+        guard let item = items.first(where: { $0.id == itemID }) else { return nil }
+        let snapshot = ExportItemSnapshot(
+            id: item.id,
+            relativePath: item.relativePath,
+            companionRelativePath: item.livePhotoCompanionRelativePath,
+            originalFilename: item.originalFilename,
+            mediaKind: item.mediaKind,
+            space: item.space
+        )
+        guard let exported = Self.decryptExportItem(from: snapshot, using: fileStorage) else {
+            return nil
+        }
+        item.lastExportedAt = .now
+        try? persistCurrentState()
+        return exported
     }
 
     func prepareExportURLs(
@@ -830,35 +831,8 @@ final class MediaLibraryViewModel: ObservableObject {
 
         progress?(0, total)
         for (index, snapshot) in snapshots.enumerated() {
-            let exportedItem: ExportedMediaItem? = await Task.detached(priority: .utility) {
-                guard let stillURL = try? storage.decryptedTemporaryURL(
-                    for: snapshot.relativePath,
-                    originalFilename: snapshot.originalFilename,
-                    space: snapshot.space
-                ), FileManager.default.fileExists(atPath: stillURL.path(percentEncoded: false)) else {
-                    return nil
-                }
-
-                var companionVideoURL: URL?
-                if let companionPath = snapshot.companionRelativePath {
-                    let companionFilename = MediaExportSupport.companionExportFilename(
-                        for: snapshot.originalFilename,
-                        companionRelativePath: companionPath
-                    )
-                    if let decryptedCompanion = try? storage.decryptedTemporaryURL(
-                        for: companionPath,
-                        originalFilename: companionFilename,
-                        space: snapshot.space
-                    ), FileManager.default.fileExists(atPath: decryptedCompanion.path(percentEncoded: false)) {
-                        companionVideoURL = decryptedCompanion
-                    }
-                }
-
-                return ExportedMediaItem(
-                    stillURL: stillURL,
-                    companionVideoURL: companionVideoURL,
-                    mediaKind: snapshot.mediaKind
-                )
+            let exportedItem = await Task.detached(priority: .utility) {
+                Self.decryptExportItem(from: snapshot, using: storage)
             }.value
 
             if let exportedItem {
@@ -942,30 +916,7 @@ final class MediaLibraryViewModel: ObservableObject {
     }
 
     func handleDeletion(of itemID: UUID, from albumID: UUID) {
-        guard let sourceAlbum = album(for: albumID),
-              let item = items.first(where: { $0.id == itemID }) else {
-            return
-        }
-
-        switch sourceAlbum.kind {
-        case .allPhotos, .allVideos:
-            moveItemToTrash(item)
-        case .custom:
-            item.albums.removeAll { $0.id == sourceAlbum.id }
-            item.updatedAt = .now
-        case .secureLibrary:
-            removeFromStrongProtection(itemIDs: Set([itemID]))
-            return
-        case .secureCustom:
-            item.albums.removeAll { $0.id == sourceAlbum.id }
-            item.updatedAt = .now
-        case .trash:
-            permanentlyDelete(item)
-        case .archive:
-            moveItemToTrash(item)
-        }
-
-        saveAndRefresh()
+        handleDeletion(of: Set([itemID]), from: albumID)
     }
 
     func handleDeletion(of itemIDs: Set<UUID>, from albumID: UUID) {
@@ -1401,6 +1352,16 @@ final class MediaLibraryViewModel: ObservableObject {
         saveAndRefresh()
     }
     
+    private var combinedMediaCountAcrossSpaces: Int {
+        let sharedState = SharedImportStore.shared.appState
+        switch space {
+        case .spaceA:
+            return items.count + sharedState.spaceBCount
+        case .spaceB:
+            return sharedState.spaceACount + items.count
+        }
+    }
+
     /// 检查导入配额，免费用户超过上限时整批阻断并展示会员引导。
     /// 限额基于两个空间的合计可见媒体数，而非单个空间。
     private func checkImportQuota(requestedCount: Int) -> Bool {
@@ -1409,10 +1370,7 @@ final class MediaLibraryViewModel: ObservableObject {
         }
 
         let limit = SharedImportConstants.freeMediaLimit
-        // Use the cross-space combined count so that 12 items in space A and
-        // 8 items in space B together exhaust the 20-item free allowance.
-        let sharedState = SharedImportStore.shared.appState
-        let currentCount = sharedState.spaceACount + sharedState.spaceBCount
+        let currentCount = combinedMediaCountAcrossSpaces
 
         guard currentCount < limit, currentCount + requestedCount <= limit else {
             isMembershipUpsellPresented = true
@@ -1434,10 +1392,6 @@ final class MediaLibraryViewModel: ObservableObject {
         }
 
         return true
-    }
-
-    private func moveElements<T>(in array: inout [T], from source: IndexSet, to destination: Int) {
-        array.move(fromOffsets: source, toOffset: destination)
     }
 
     private func ensureRequiredAlbumsPresent() -> Bool {
@@ -1561,6 +1515,41 @@ final class MediaLibraryViewModel: ObservableObject {
         lastErrorMessage = nil
     }
 
+    @discardableResult
+    private func appendImportedItem(
+        from storedFile: StoredMediaFile,
+        name: String,
+        companionRelativePath: String? = nil,
+        albumID: UUID?,
+        importIntoStrongProtection: Bool
+    ) -> MediaKind {
+        let effectiveMediaKind: MediaKind = (companionRelativePath != nil) ? .livePhoto : storedFile.mediaKind
+        let item = VaultItem(
+            name: name,
+            createdAt: .now,
+            importedAt: .now,
+            lastExportedAt: nil,
+            originalCapturedAt: storedFile.originalCapturedAt,
+            mediaKind: effectiveMediaKind,
+            space: space,
+            relativePath: storedFile.relativePath,
+            originalFilename: storedFile.originalFilename,
+            contentTypeIdentifier: storedFile.contentTypeIdentifier,
+            locationLatitude: storedFile.locationLatitude,
+            locationLongitude: storedFile.locationLongitude,
+            livePhotoCompanionRelativePath: companionRelativePath,
+            videoDuration: storedFile.videoDuration
+        )
+        if let albumID, let targetAlbum = userAlbum(for: albumID) {
+            item.albums.append(targetAlbum)
+        }
+        if importIntoStrongProtection {
+            enableStrongProtection(for: item)
+        }
+        items.append(item)
+        return effectiveMediaKind
+    }
+
     private func importFileURLs(
         _ urls: [URL],
         directlyInto albumID: UUID,
@@ -1593,35 +1582,17 @@ final class MediaLibraryViewModel: ObservableObject {
             )
 
             let storedFile = try await fileStorage.importFile(from: url, space: space)
-            let item = VaultItem(
+            let kind = appendImportedItem(
+                from: storedFile,
                 name: availableItemName(for: storedFile.displayName),
-                createdAt: .now,
-                importedAt: .now,
-                lastExportedAt: nil,
-                originalCapturedAt: storedFile.originalCapturedAt,
-                mediaKind: storedFile.mediaKind,
-                space: space,
-                relativePath: storedFile.relativePath,
-                originalFilename: storedFile.originalFilename,
-                contentTypeIdentifier: storedFile.contentTypeIdentifier,
-                locationLatitude: storedFile.locationLatitude,
-                locationLongitude: storedFile.locationLongitude,
-                videoDuration: storedFile.videoDuration
+                albumID: albumID,
+                importIntoStrongProtection: importIntoStrongProtection
             )
-
-            if let targetAlbum = userAlbum(for: albumID) {
-                item.albums.append(targetAlbum)
-            }
-            if importIntoStrongProtection {
-                enableStrongProtection(for: item)
-            }
-
-            switch storedFile.mediaKind {
+            switch kind {
             case .photo, .livePhoto: photoCount += 1
             case .video: videoCount += 1
             }
 
-            items.append(item)
             onFileImported?(index)
             updateImportProgress(
                 title: String(localized: "写入媒体索引"),
@@ -1633,7 +1604,7 @@ final class MediaLibraryViewModel: ObservableObject {
 
         didFinish = true
         try persistCurrentState()
-        refresh()
+        mediaPresentationRevision &+= 1
         return MediaImportResultSummary(photoCount: photoCount, videoCount: videoCount)
     }
 
@@ -1668,10 +1639,7 @@ final class MediaLibraryViewModel: ObservableObject {
                 totalCount: pickerAssets.count
             )
 
-            let fileURL = pickerAsset.fileURL
-            let storedFile = try await fileStorage.importFile(from: fileURL, space: space)
-
-            // Import the companion video for Live Photos, then clean up the temp file.
+            let storedFile = try await fileStorage.importFile(from: pickerAsset.fileURL, space: space)
             var companionRelativePath: String? = nil
             if let companionURL = pickerAsset.companionVideoURL {
                 do {
@@ -1682,38 +1650,18 @@ final class MediaLibraryViewModel: ObservableObject {
                 }
             }
 
-            let effectiveMediaKind: MediaKind = (companionRelativePath != nil) ? .livePhoto : storedFile.mediaKind
-
-            let item = VaultItem(
+            let kind = appendImportedItem(
+                from: storedFile,
                 name: fallbackName,
-                createdAt: .now,
-                importedAt: .now,
-                lastExportedAt: nil,
-                originalCapturedAt: storedFile.originalCapturedAt,
-                mediaKind: effectiveMediaKind,
-                space: space,
-                relativePath: storedFile.relativePath,
-                originalFilename: storedFile.originalFilename,
-                contentTypeIdentifier: storedFile.contentTypeIdentifier,
-                locationLatitude: storedFile.locationLatitude,
-                locationLongitude: storedFile.locationLongitude,
-                livePhotoCompanionRelativePath: companionRelativePath,
-                videoDuration: storedFile.videoDuration
+                companionRelativePath: companionRelativePath,
+                albumID: albumID,
+                importIntoStrongProtection: importIntoStrongProtection
             )
-
-            if let targetAlbum = userAlbum(for: albumID) {
-                item.albums.append(targetAlbum)
-            }
-            if importIntoStrongProtection {
-                enableStrongProtection(for: item)
-            }
-
-            switch effectiveMediaKind {
+            switch kind {
             case .photo, .livePhoto: photoCount += 1
             case .video: videoCount += 1
             }
 
-            items.append(item)
             if let assetID = pickerAsset.assetIdentifier, !assetID.isEmpty {
                 importedSystemAssetIdentifiers.append(assetID)
             }
@@ -1727,7 +1675,7 @@ final class MediaLibraryViewModel: ObservableObject {
 
         didFinish = true
         try persistCurrentState()
-        refresh()
+        mediaPresentationRevision &+= 1
         return (
             summary: MediaImportResultSummary(photoCount: photoCount, videoCount: videoCount),
             importedSystemAssetIdentifiers: importedSystemAssetIdentifiers
@@ -1755,13 +1703,7 @@ final class MediaLibraryViewModel: ObservableObject {
         UINotificationFeedbackGenerator().notificationOccurred(.success)
     }
 
-    private func failImport(with message: String) {
-        activeImportTask = nil
-        isImportingMedia = false
-        lastErrorMessage = message
-    }
-
-    private func cancelImportState(message: String) {
+    private func endImportWithError(_ message: String) {
         activeImportTask = nil
         isImportingMedia = false
         lastErrorMessage = message
@@ -1788,7 +1730,7 @@ final class MediaLibraryViewModel: ObservableObject {
                     do {
                         try self.persistCurrentState()
                         store.removeEntries(importedEntries)
-                        self.refresh()
+                        self.mediaPresentationRevision &+= 1
                     } catch {
                         self.lastErrorMessage = error.localizedDescription
                     }
@@ -1818,30 +1760,17 @@ final class MediaLibraryViewModel: ObservableObject {
                                 throw error
                             }
                         }
-                        let effectiveMediaKind: MediaKind = (companionRelativePath != nil) ? .livePhoto : storedFile.mediaKind
-                        let item = VaultItem(
+                        let kind = self.appendImportedItem(
+                            from: storedFile,
                             name: self.availableItemName(for: storedFile.displayName),
-                            createdAt: .now,
-                            importedAt: .now,
-                            lastExportedAt: nil,
-                            originalCapturedAt: storedFile.originalCapturedAt,
-                            mediaKind: effectiveMediaKind,
-                            space: self.space,
-                            relativePath: storedFile.relativePath,
-                            originalFilename: storedFile.originalFilename,
-                            contentTypeIdentifier: storedFile.contentTypeIdentifier,
-                            locationLatitude: storedFile.locationLatitude,
-                            locationLongitude: storedFile.locationLongitude,
-                            livePhotoCompanionRelativePath: companionRelativePath,
-                            videoDuration: storedFile.videoDuration
+                            companionRelativePath: companionRelativePath,
+                            albumID: nil,
+                            importIntoStrongProtection: false
                         )
-
-                        switch effectiveMediaKind {
+                        switch kind {
                         case .photo, .livePhoto: photoCount += 1
                         case .video: videoCount += 1
                         }
-
-                        self.items.append(item)
                         importedEntries.append(entry)
                     } catch is CancellationError {
                         throw CancellationError()
@@ -1868,15 +1797,15 @@ final class MediaLibraryViewModel: ObservableObject {
                     self.mediaPresentationRevision &+= 1
                     self.finishImport(with: MediaImportResultSummary(photoCount: photoCount, videoCount: videoCount))
                 } else if let lastSkippedError {
-                    self.failImport(with: lastSkippedError)
+                    self.endImportWithError(lastSkippedError)
                 } else {
                     self.activeImportTask = nil
                     self.isImportingMedia = false
                 }
             } catch is CancellationError {
-                self.cancelImportState(message: String(localized: "分享导入已停止。"))
+                self.endImportWithError(String(localized: "分享导入已停止。"))
             } catch {
-                self.failImport(with: error.localizedDescription)
+                self.endImportWithError(error.localizedDescription)
             }
         }
     }
@@ -1998,15 +1927,7 @@ final class MediaLibraryViewModel: ObservableObject {
         guard safeLimit > 0 else {
             return MediaItemsPage(items: [], totalCount: filteredItemCount(for: album))
         }
-
-        #if DEBUG
-        let albumDetails = "album=\(MediaPerformanceLog.idHash(album.id)) limit=\(safeLimit) sort=\(album.sortOption)"
-        return MediaPerformanceLog.measure("viewModel.itemsPage.filterSort", albumDetails) {
-            itemsPageBody(for: album, limit: safeLimit)
-        }
-        #else
         return itemsPageBody(for: album, limit: safeLimit)
-        #endif
     }
 
     private func itemsPageBody(for album: VaultAlbum, limit safeLimit: Int) -> MediaItemsPage {
@@ -2041,11 +1962,6 @@ final class MediaLibraryViewModel: ObservableObject {
         limit: Int,
         areInIncreasingOrder: (VaultItem, VaultItem) -> Bool
     ) -> MediaItemsPage {
-        #if DEBUG
-        let start = CFAbsoluteTimeGetCurrent()
-        let albumHash = MediaPerformanceLog.idHash(album.id)
-        MediaPerformanceLog.setStage("items-filter-sort")
-        #endif
         var totalCount = 0
         var pageItems: [VaultItem] = []
         pageItems.reserveCapacity(limit)
@@ -2064,47 +1980,19 @@ final class MediaLibraryViewModel: ObservableObject {
         if pageItems.count > limit {
             pageItems.removeSubrange(limit..<pageItems.count)
         }
-        #if DEBUG
-        MediaPerformanceLog.mark(
-            "viewModel.topItemsPage.complete",
-            "album=\(albumHash) total=\(totalCount) page=\(pageItems.count) scanned=\(items.count) duration=\(String(format: "%.1f", (CFAbsoluteTimeGetCurrent() - start) * 1000))ms"
-        )
-        #endif
         return MediaItemsPage(items: pageItems, totalCount: totalCount)
     }
 
     private func filteredItems(for album: VaultAlbum) -> [VaultItem] {
-        #if DEBUG
-        return MediaPerformanceLog.measure(
-            "viewModel.filteredItems",
-            "album=\(MediaPerformanceLog.idHash(album.id)) totalItems=\(items.count)"
-        ) {
-            items.filter { itemMatches($0, album: album) }
-        }
-        #else
         items.filter { itemMatches($0, album: album) }
-        #endif
     }
 
     private func filteredItemCount(for album: VaultAlbum) -> Int {
-        #if DEBUG
-        return MediaPerformanceLog.measure(
-            "viewModel.filteredItemCount",
-            "album=\(MediaPerformanceLog.idHash(album.id)) totalItems=\(items.count)"
-        ) {
-            items.reduce(into: 0) { count, item in
-                if itemMatches(item, album: album) {
-                    count += 1
-                }
-            }
-        }
-        #else
         items.reduce(into: 0) { count, item in
             if itemMatches(item, album: album) {
                 count += 1
             }
         }
-        #endif
     }
 
     private func customRank(for album: VaultAlbum) -> [UUID: Int] {

@@ -36,148 +36,123 @@ struct AppInformationView: View {
         Group {
         #if targetEnvironment(macCatalyst)
         MacInformationPage {
-            MacInformationSection(String(localized: "应用说明")) {
-                Text(String(localized: "本应用是一款专注于本地隐私保护的加密相册，旨在为你的私密照片与视频提供强大的的安全保障。"))
-                Text(String(localized: "应用采用 AES-GCM 分块加密技术，确保所有媒体文件始终以密文形式存储于本地沙盒。我们不设服务器，不进行云端同步，数据完全由你掌握。"))
-            }
-
-            MacInformationSection(String(localized: "使用指南")) {
-                guideRow(
-                    title: String(localized: "双空间设置"),
-                    detail: String(localized: "本应用可以创建数据互相独立的两个空间，输入不同的密码进入。你可以通过“设置 -> 隐私与安全 -> 空间管理”分别为两个空间配置不同的密码与名称。在启动时的锁定界面，直接输入对应的密码即可进入对应的空间，两者的数据与密钥完全隔离。")
-                )
-                guideRow(
-                    title: String(localized: "双空间无感切换"),
-                    detail: String(localized: "在创建了两个空间之后，你可以通过“设置 -> 隐私与安全 -> 空间管理”设置生物识别平时进入的空间，并可开启“分时段解锁”按星期与时间段自由指定目标空间。")
-                )
-                guideRow(
-                    title: String(localized: "删除当前空间"),
-                    detail: String(localized: "在“设置 -> 隐私与安全 -> 空间管理”验证当前空间密码后可永久删除当前空间。双空间时剩余空间保留为主要空间；单空间时清空并回到初始设置。")
-                )
-                guideRow(
-                    title: String(localized: "胁迫密码"),
-                    detail: String(localized: "当你通过“设置 -> 隐私与安全 -> 密码管理”阅读说明并设置了胁迫密码后，若你面临必须解锁的不可抗力，可以在锁定界面输入该“胁迫密码”。一旦输入，应用将执行最高级别的应急清空服务：瞬间删除所有加密媒体、元数据索引、缩略图缓存以及本地设置，请谨慎使用该功能。")
-                )
-                guideRow(
-                    title: String(localized: "屏幕隐私与录屏防窥"),
-                    detail: String(localized: "切换到后台或多任务界面时，应用会遮挡内容；录屏或投屏期间也会隐藏内容。开启“侦测到截屏后锁定”后，应用会在收到截屏通知时锁定，已经保存的截图不会被撤回。")
-                )
-                guideRow(
-                    title: String(localized: "导入后清理原图"),
-                    detail: String(localized: "在“设置 -> 隐私与安全”开启“导入后删除”后，从系统相册导入完成时会询问是否删除系统相册中的原文件。")
-                )
-                guideRow(
-                    title: String(localized: "安全预览模式"),
-                    detail: String(localized: "安全预览模式是会员功能。开启后，媒体库首页会出现强加密媒体库，并允许你创建强加密相册。强加密媒体不会显示缩略图，只会以列表方式展示文件名称；点击后会通过独立的内存解密预览链路查看原图或原视频，不会把原始内容临时写回硬盘。普通媒体库不受影响，仍然可以正常显示缩略图、封面并进行预览。")
-                )
-                guideRow(
-                    title: String(localized: "空间备份与当前备份文件"),
-                    detail: String(localized: "在“设置 -> 备份与恢复”中可将当前空间导出为独立密码加密的 .vault 备份文件，并存入“当前备份文件”；卸载应用或删除唯一空间会一并清除本机备份，请及时分享保存到外部。恢复会将备份内容合并到当前空间。")
-                )
-                guideRow(
-                    title: String(localized: "查找重复项"),
-                    detail: String(localized: "在“设置 -> 查找重复项”中仅在本机比对当前空间的普通照片和视频，支持查找完全重复或近似照片；强加密与回收站内容不参与扫描，清理前可逐组确认保留项。")
-                )
-                guideRow(
-                    title: String(localized: "桌面小组件"),
-                    detail: String(localized: "会员可在“设置 -> 桌面小组件”为每个空间建 1 个相册（最多 9 张照片）。添加到桌面后右键编辑选择相册，点击即可进入对应空间；小组件照片不计入 .vault 备份。")
-                )
-            }
-
-            MacInformationSection(String(localized: "权限说明")) {
-                guideRow(
-                    title: String(localized: "照片"),
-                    detail: String(localized: "仅在导入照片和视频时需要访问相册权限。应用永远不会将你的媒体上传到任何云端服务器。")
-                )
-                guideRow(
-                    title: String(localized: "生物识别"),
-                    detail: String(localized: "用于便捷地解锁你的空间。")
-                )
-            }
-
+            MacInformationSection(String(localized: "应用说明")) { introContent }
+            MacInformationSection(String(localized: "使用指南")) { guideContent }
+            MacInformationSection(String(localized: "权限说明")) { permissionContent }
         }
         #else
         List {
-            Section(String(localized: "应用说明")) {
-                Text(String(localized: "本应用是一款专注于本地隐私保护的加密相册，旨在为你的私密照片与视频提供强大的的安全保障。"))
-                Text(String(localized: "应用采用 AES-GCM 分块加密技术，确保所有媒体文件始终以密文形式存储于本地沙盒。我们不设服务器，不进行云端同步，数据完全由你掌握。"))
-            }
-
-            Section(String(localized: "使用指南")) {
-                guideRow(
-                    title: String(localized: "双空间设置"),
-                    detail: String(localized: "本应用可以创建数据互相独立的两个空间，输入不同的密码进入。你可以通过“设置 -> 隐私与安全 -> 空间管理”分别为两个空间配置不同的密码与名称。在启动时的锁定界面，直接输入对应的密码即可进入对应的空间，两者的数据与密钥完全隔离。")
-                )
-                guideRow(
-                    title: String(localized: "双空间无感切换"),
-                    detail: String(localized: "在创建了两个空间之后，你可以通过“设置 -> 隐私与安全 -> 空间管理”设置生物识别平时进入的空间，并可开启“分时段解锁”按星期与时间段自由指定目标空间；折叠屏设备上还支持按外屏与内屏分别指定。")
-                )
-                guideRow(
-                    title: String(localized: "删除当前空间"),
-                    detail: String(localized: "在“设置 -> 隐私与安全 -> 空间管理”验证当前空间密码后可永久删除当前空间。双空间时剩余空间保留为主要空间；单空间时清空并回到初始设置。")
-                )
-                guideRow(
-                    title: String(localized: "胁迫密码"),
-                    detail: String(localized: "当你通过“设置 -> 隐私与安全 -> 密码管理”阅读说明并设置了胁迫密码后，若你面临必须解锁的不可抗力，可以在锁定界面输入该“胁迫密码”。一旦输入，应用将执行最高级别的应急清空服务：瞬间删除所有加密媒体、元数据索引、缩略图缓存以及本地设置，请谨慎使用该功能。")
-                )
-                guideRow(
-                    title: String(localized: "屏幕隐私与录屏防窥"),
-                    detail: String(localized: "切换到后台或多任务界面时，应用会遮挡内容；录屏或投屏期间也会隐藏内容。开启“侦测到截屏后锁定”“翻转朝下时锁定”或折叠屏上的“合上屏幕时锁定”后，应用会在对应动作触发时立即锁定；已经保存的截图不会被撤回。")
-                )
-                guideRow(
-                    title: String(localized: "导入后清理原图"),
-                    detail: String(localized: "在“设置 -> 隐私与安全”开启“导入后删除”后，从系统相册导入完成时会询问是否删除系统相册中的原文件。")
-                )
-                guideRow(
-                    title: String(localized: "安全预览模式"),
-                    detail: String(localized: "安全预览模式是会员功能。开启后，媒体库首页会出现强加密媒体库，并允许你创建强加密相册。强加密媒体不会显示缩略图，只会以列表方式展示文件名称；点击后会通过独立的内存解密预览链路查看原图或原视频，不会把原始内容临时写回硬盘。普通媒体库不受影响，仍然可以正常显示缩略图、封面并进行预览。")
-                )
-                guideRow(
-                    title: String(localized: "空间备份与当前备份文件"),
-                    detail: String(localized: "在“设置 -> 备份与恢复”中可将当前空间导出为独立密码加密的 .vault 备份文件，并存入“当前备份文件”；卸载应用或删除唯一空间会一并清除本机备份，请及时分享保存到外部。恢复会将备份内容合并到当前空间。")
-                )
-                guideRow(
-                    title: String(localized: "查找重复项"),
-                    detail: String(localized: "在“设置 -> 查找重复项”中仅在本机比对当前空间的普通照片和视频，支持查找完全重复或近似照片；强加密与回收站内容不参与扫描，清理前可逐组确认保留项。")
-                )
-                guideRow(
-                    title: String(localized: "应用内拍摄"),
-                    detail: String(localized: "通过媒体库「+」或相册导入菜单拍照录像，直接加密存入当前空间，不经过系统相册。")
-                )
-                guideRow(
-                    title: String(localized: "桌面小组件"),
-                    detail: String(localized: "会员可在“设置 -> 桌面小组件”为每个空间建 1 个相册（最多 9 张照片）。添加到桌面后长按选择相册，点击即可进入对应空间；未选相册时默认打开相机。小组件照片不计入 .vault 备份。")
-                )
-                guideRow(
-                    title: String(localized: "控制中心快捷进入"),
-                    detail: String(localized: "免费可用。在系统控制中心添加本应用快捷按钮，并在“空间管理 -> 控制中心进入空间”设置目标空间，点击即可快速进入对应空间。")
-                )
-                guideRow(
-                    title: String(localized: "伪装 App 为相机与图标"),
-                    detail: String(localized: "在“设置 -> 应用图标”更换图标：换色经典免费可用，会员图标需会员解锁。开启“伪装 App 为相机”（会员功能）后，图标固定为相机，打开即显示真相机，连点顶部“照片 / 视频” 3 次进入解锁页。")
-                )
-            }
-
-            Section(String(localized: "权限说明")) {
-                guideRow(
-                    title: String(localized: "照片"),
-                    detail: String(localized: "仅在导入照片和视频时需要访问相册权限。应用永远不会将你的媒体上传到任何云端服务器。")
-                )
-                guideRow(
-                    title: String(localized: "相机与麦克风"),
-                    detail: String(localized: "用于拍照和录制有声视频。")
-                )
-                guideRow(
-                    title: String(localized: "生物识别"),
-                    detail: String(localized: "用于便捷地解锁你的空间。")
-                )
-            }
-
+            Section(String(localized: "应用说明")) { introContent }
+            Section(String(localized: "使用指南")) { guideContent }
+            Section(String(localized: "权限说明")) { permissionContent }
         }
         #endif
         }
         .navigationTitle(String(localized: "使用指南"))
         .navigationBarTitleDisplayMode(.inline)
+    }
+
+    @ViewBuilder
+    private var introContent: some View {
+        Text(String(localized: "本应用是一款专注于本地隐私保护的加密相册，旨在为你的私密照片与视频提供强大的的安全保障。"))
+        Text(String(localized: "应用采用 AES-GCM 分块加密技术，确保所有媒体文件始终以密文形式存储于本地沙盒。我们不设服务器，不进行云端同步，数据完全由你掌握。"))
+    }
+
+    @ViewBuilder
+    private var guideContent: some View {
+        guideRow(
+            title: String(localized: "双空间设置"),
+            detail: String(localized: "本应用可以创建数据互相独立的两个空间，输入不同的密码进入。你可以通过“设置 -> 隐私与安全 -> 空间管理”分别为两个空间配置不同的密码与名称。在启动时的锁定界面，直接输入对应的密码即可进入对应的空间，两者的数据与密钥完全隔离。")
+        )
+        #if targetEnvironment(macCatalyst)
+        guideRow(
+            title: String(localized: "双空间无感切换"),
+            detail: String(localized: "在创建了两个空间之后，你可以通过“设置 -> 隐私与安全 -> 空间管理”设置生物识别平时进入的空间，并可开启“分时段解锁”按星期与时间段自由指定目标空间。")
+        )
+        #else
+        guideRow(
+            title: String(localized: "双空间无感切换"),
+            detail: String(localized: "在创建了两个空间之后，你可以通过“设置 -> 隐私与安全 -> 空间管理”设置生物识别平时进入的空间，并可开启“分时段解锁”按星期与时间段自由指定目标空间；折叠屏设备上还支持按外屏与内屏分别指定。")
+        )
+        #endif
+        guideRow(
+            title: String(localized: "删除当前空间"),
+            detail: String(localized: "在“设置 -> 隐私与安全 -> 空间管理”验证当前空间密码后可永久删除当前空间。双空间时剩余空间保留为主要空间；单空间时清空并回到初始设置。")
+        )
+        guideRow(
+            title: String(localized: "胁迫密码"),
+            detail: String(localized: "当你通过“设置 -> 隐私与安全 -> 密码管理”阅读说明并设置了胁迫密码后，若你面临必须解锁的不可抗力，可以在锁定界面输入该“胁迫密码”。一旦输入，应用将执行最高级别的应急清空服务：瞬间删除所有加密媒体、元数据索引、缩略图缓存以及本地设置，请谨慎使用该功能。")
+        )
+        #if targetEnvironment(macCatalyst)
+        guideRow(
+            title: String(localized: "屏幕隐私与录屏防窥"),
+            detail: String(localized: "切换到后台或多任务界面时，应用会遮挡内容；录屏或投屏期间也会隐藏内容。开启“侦测到截屏后锁定”后，应用会在收到截屏通知时锁定，已经保存的截图不会被撤回。")
+        )
+        #else
+        guideRow(
+            title: String(localized: "屏幕隐私与录屏防窥"),
+            detail: String(localized: "切换到后台或多任务界面时，应用会遮挡内容；录屏或投屏期间也会隐藏内容。开启“侦测到截屏后锁定”“翻转朝下时锁定”或折叠屏上的“合上屏幕时锁定”后，应用会在对应动作触发时立即锁定；已经保存的截图不会被撤回。")
+        )
+        #endif
+        guideRow(
+            title: String(localized: "导入后清理原图"),
+            detail: String(localized: "在“设置 -> 隐私与安全”开启“导入后删除”后，从系统相册导入完成时会询问是否删除系统相册中的原文件。")
+        )
+        guideRow(
+            title: String(localized: "安全预览模式"),
+            detail: String(localized: "安全预览模式是会员功能。开启后，媒体库首页会出现强加密媒体库，并允许你创建强加密相册。强加密媒体不会显示缩略图，只会以列表方式展示文件名称；点击后会通过独立的内存解密预览链路查看原图或原视频，不会把原始内容临时写回硬盘。普通媒体库不受影响，仍然可以正常显示缩略图、封面并进行预览。")
+        )
+        guideRow(
+            title: String(localized: "空间备份与当前备份文件"),
+            detail: String(localized: "在“设置 -> 备份与恢复”中可将当前空间导出为独立密码加密的 .vault 备份文件，并存入“当前备份文件”；卸载应用或删除唯一空间会一并清除本机备份，请及时分享保存到外部。恢复会将备份内容合并到当前空间。")
+        )
+        guideRow(
+            title: String(localized: "查找重复项"),
+            detail: String(localized: "在“设置 -> 查找重复项”中仅在本机比对当前空间的普通照片和视频，支持查找完全重复或近似照片；强加密与回收站内容不参与扫描，清理前可逐组确认保留项。")
+        )
+        #if !targetEnvironment(macCatalyst)
+        guideRow(
+            title: String(localized: "应用内拍摄"),
+            detail: String(localized: "通过媒体库「+」或相册导入菜单拍照录像，直接加密存入当前空间，不经过系统相册。")
+        )
+        #endif
+        #if targetEnvironment(macCatalyst)
+        guideRow(
+            title: String(localized: "桌面小组件"),
+            detail: String(localized: "会员可在“设置 -> 桌面小组件”为每个空间建 1 个相册（最多 9 张照片）。添加到桌面后右键编辑选择相册，点击即可进入对应空间；小组件照片不计入 .vault 备份。")
+        )
+        #else
+        guideRow(
+            title: String(localized: "桌面小组件"),
+            detail: String(localized: "会员可在“设置 -> 桌面小组件”为每个空间建 1 个相册（最多 9 张照片）。添加到桌面后长按选择相册，点击即可进入对应空间；未选相册时默认打开相机。小组件照片不计入 .vault 备份。")
+        )
+        guideRow(
+            title: String(localized: "控制中心快捷进入"),
+            detail: String(localized: "免费可用。在系统控制中心添加本应用快捷按钮，并在“空间管理 -> 控制中心进入空间”设置目标空间，点击即可快速进入对应空间。")
+        )
+        guideRow(
+            title: String(localized: "伪装 App 为相机与图标"),
+            detail: String(localized: "在“设置 -> 应用图标”更换图标：换色经典免费可用，会员图标需会员解锁。开启“伪装 App 为相机”（会员功能）后，图标固定为相机，打开即显示真相机，连点顶部“照片 / 视频” 3 次进入解锁页。")
+        )
+        #endif
+    }
+
+    @ViewBuilder
+    private var permissionContent: some View {
+        guideRow(
+            title: String(localized: "照片"),
+            detail: String(localized: "仅在导入照片和视频时需要访问相册权限。应用永远不会将你的媒体上传到任何云端服务器。")
+        )
+        #if !targetEnvironment(macCatalyst)
+        guideRow(
+            title: String(localized: "相机与麦克风"),
+            detail: String(localized: "用于拍照和录制有声视频。")
+        )
+        #endif
+        guideRow(
+            title: String(localized: "生物识别"),
+            detail: String(localized: "用于便捷地解锁你的空间。")
+        )
     }
 
     private func guideRow(title: String, detail: String) -> some View {
@@ -223,40 +198,40 @@ struct AboutAppView: View {
                     .textSelection(.enabled)
 
                 MacSettingsSection(String.localizedStringWithFormat(String(localized: "关于 %@"), AppMetadata.appName)) {
-                    macAboutLinkRow(String(localized: "联系开发者"), systemImage: "envelope", action: contactDeveloper)
+                    macAboutRow(action: contactDeveloper) {
+                        Label(String(localized: "联系开发者"), systemImage: "envelope")
+                    }
                     Divider()
-                    macAboutCustomImageRow(String(localized: "开源代码"), imageName: "github", action: openSourceRepository)
+                    macAboutRow(action: openSourceRepository) {
+                        Label(String(localized: "开源代码"), image: "github")
+                    }
                     Divider()
-                    macAboutLinkRow(String.localizedStringWithFormat(String(localized: "给 %@ 评分"), AppMetadata.appName), systemImage: "star", action: requestAppReview)
+                    macAboutRow(action: requestAppReview) {
+                        Label(String.localizedStringWithFormat(String(localized: "给 %@ 评分"), AppMetadata.appName), systemImage: "star")
+                    }
                     if let shareURL = URL(string: AppMetadata.appStoreShareURLString) {
                         Divider()
                         ShareLink(item: shareURL) {
-                            HStack {
+                            macAboutRowContent {
                                 Label(String(localized: "分享给朋友"), systemImage: "square.and.arrow.up")
-                                    .foregroundStyle(.primary)
-                                Spacer()
-                                Image(systemName: "arrow.up.right")
-                                    .font(.footnote.weight(.semibold))
-                                    .foregroundStyle(.tertiary)
                             }
-                            .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                     }
                 }
 
                 MacSettingsSection(String(localized: "更多与关注")) {
-                    macAboutLinkRow(String(localized: "更多应用"), systemImage: "square.grid.2x2") {
-                        openExternalLink(AppMetadata.developerAppStoreURLString)
+                    macAboutRow(action: { openExternalLink(AppMetadata.developerAppStoreURLString) }) {
+                        Label(String(localized: "更多应用"), systemImage: "square.grid.2x2")
                     }
                     if showsMainlandSocialLinks {
                         Divider()
-                        macAboutBrandImageRow(String(localized: "小红书"), imageName: "xiaohongshu") {
-                            openExternalLink(AppMetadata.xiaohongshuURLString)
+                        macAboutRow(action: { openExternalLink(AppMetadata.xiaohongshuURLString) }) {
+                            brandLabel(String(localized: "小红书"), imageName: "xiaohongshu", size: 16)
                         }
                         Divider()
-                        macAboutBrandImageRow(String(localized: "酷安"), imageName: "coolapk") {
-                            openExternalLink(AppMetadata.coolapkURLString)
+                        macAboutRow(action: { openExternalLink(AppMetadata.coolapkURLString) }) {
+                            brandLabel(String(localized: "酷安"), imageName: "coolapk", size: 16)
                         }
                     }
                 }
@@ -417,60 +392,86 @@ struct AboutAppView: View {
         openURL(url)
     }
 
+    private func brandLabel(_ title: String, imageName: String, size: CGFloat) -> some View {
+        Label {
+            Text(title)
+        } icon: {
+            Image(imageName)
+                .renderingMode(.template)
+                .resizable()
+                .scaledToFit()
+                .frame(width: size, height: size)
+        }
+    }
+
     #if targetEnvironment(macCatalyst)
-    private func macAboutLinkRow(_ title: String, systemImage: String, action: @escaping () -> Void) -> some View {
+    private func macAboutRow<Content: View>(action: @escaping () -> Void, @ViewBuilder label: () -> Content) -> some View {
         Button(action: action) {
-            HStack {
-                Label(title, systemImage: systemImage)
-                    .foregroundStyle(.primary)
-                Spacer()
-                Image(systemName: "arrow.up.right")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(.tertiary)
-            }
-            .contentShape(Rectangle())
+            macAboutRowContent(label: label)
         }
         .buttonStyle(.plain)
     }
 
-    private func macAboutCustomImageRow(_ title: String, imageName: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack {
-                Label(title, image: imageName)
-                    .foregroundStyle(.primary)
-                Spacer()
-                Image(systemName: "arrow.up.right")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(.tertiary)
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-    }
-
-    private func macAboutBrandImageRow(_ title: String, imageName: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack {
-                Label {
-                    Text(title)
-                } icon: {
-                    Image(imageName)
-                        .renderingMode(.template)
-                        .resizable()
-                        .scaledToFit()
-                        .frame(width: 16, height: 16)
-                }
+    private func macAboutRowContent<Content: View>(@ViewBuilder label: () -> Content) -> some View {
+        HStack {
+            label()
                 .foregroundStyle(.primary)
-                Spacer()
-                Image(systemName: "arrow.up.right")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(.tertiary)
-            }
-            .contentShape(Rectangle())
+            Spacer()
+            Image(systemName: "arrow.up.right")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(.tertiary)
         }
-        .buttonStyle(.plain)
+        .contentShape(Rectangle())
     }
     #endif
+}
+
+struct LegalInformationView: View {
+    var body: some View {
+        Group {
+        #if targetEnvironment(macCatalyst)
+        MacInformationPage {
+            MacInformationSection(String(localized: "隐私与数据安全")) { privacyContent }
+            MacInformationSection(String(localized: "免责声明")) { disclaimerContent }
+            MacInformationSection(String(localized: "正式条款")) { termsContent }
+        }
+        #else
+        List {
+            Section(String(localized: "隐私与数据安全")) { privacyContent }
+            Section(String(localized: "免责声明")) { disclaimerContent }
+            Section(String(localized: "正式条款")) { termsContent }
+        }
+        #endif
+        }
+        .navigationTitle(String(localized: "法律与隐私"))
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    @ViewBuilder
+    private var privacyContent: some View {
+        Text(String(localized: "本应用采用本地加密存储机制。除系统生成的预览图外，导入的媒体文件及相关元数据会使用 CryptoKit 提供的 AES-GCM 加密后保存在设备本地。"))
+        Text(String(localized: "本应用不设云端服务器，也不会主动上传您的照片、视频或相册数据。加密所需的密钥保存在设备本地的 Keychain 中，开发者无法访问或解密您的本地内容。"))
+        Text(String(localized: "您可以随时通过删除 App 清除本地数据；如果启用了胁迫密码，也可以在触发后清空本地保险箱内容。数据删除后通常无法恢复，谨记数据无价。"))
+    }
+
+    @ViewBuilder
+    private var disclaimerContent: some View {
+        Text(String(localized: "您须对所有自行导入的素材（包括但不限于图片、视频及相关信息）承担全部连带责任。请务必确保您的使用行为及存储内容符合所在国家或地区的法律法规，并对此承担全部法律责任。"))
+        Text(String(localized: "您因存储违规内容而产生的任何法律纠纷、行政处罚或第三方索赔，均由您本人自行承担，开发者不承担任何直接或连带责任。"))
+        Text(String(localized: "任何因设备丢失、硬件损坏、系统故障、主动卸载应用、忘记空间密码或触发\u{201C}胁迫密码\u{201D}自毁机制导致的数据遗失，均属于不可逆转的操作。开发者无权也无法提供数据恢复服务，亦不对任何形式的数据损失承担赔偿责任。"))
+        Text(String(localized: "请务必定期使用\u{201C}导出备份\u{201D}功能生成加密的 .vault 文件并妥善保存。备份文件的安全性及保存情况由用户自行负责。"))
+    }
+
+    @ViewBuilder
+    private var termsContent: some View {
+        if let privacyURL = URL(string: AppMetadata.privacyPolicyURLString) {
+            Link(String(localized: "隐私政策 (Privacy Policy)"), destination: privacyURL)
+        }
+        if let eulaURL = URL(string: AppMetadata.standardEULAURLString) {
+            Link(String(localized: "标准用户协议 (EULA)"), destination: eulaURL)
+        }
+        Text(String(localized: "一旦您下载、安装或开始使用本应用，即视为您已充分阅读、理解并同意接受上述隐私政策与免责声明的所有条款约束。"))
+    }
 }
 
 private struct PressableAppIconCard: View {

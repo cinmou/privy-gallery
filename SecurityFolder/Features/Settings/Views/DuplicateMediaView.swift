@@ -185,21 +185,7 @@ struct DuplicateMediaView: View {
         .toolbar {
             if showsActions {
                 ToolbarItemGroup(placement: .bottomBar) {
-                    Button("全选重复项") { selectedIDs = selectableCopies }
-                        .disabled(selectableCopies.isEmpty || selectedIDs == selectableCopies)
-
-                    Spacer()
-
-                    Button(role: .destructive) {
-                        showingTrashConfirmation = true
-                    } label: {
-                        if selectedIDs.isEmpty {
-                            Text("删除")
-                        } else {
-                            Text("删除 (\(selectedIDs.count))")
-                        }
-                    }
-                    .disabled(selectedIDs.isEmpty)
+                    selectionBottomActions(selectableCopies: selectableCopies)
                 }
             }
         }
@@ -209,21 +195,7 @@ struct DuplicateMediaView: View {
                 VStack(spacing: 0) {
                     Divider()
                     HStack {
-                        Button("全选重复项") { selectedIDs = selectableCopies }
-                            .disabled(selectableCopies.isEmpty || selectedIDs == selectableCopies)
-
-                        Spacer()
-
-                        Button(role: .destructive) {
-                            showingTrashConfirmation = true
-                        } label: {
-                            if selectedIDs.isEmpty {
-                                Text("删除")
-                            } else {
-                                Text("删除 (\(selectedIDs.count))")
-                            }
-                        }
-                        .disabled(selectedIDs.isEmpty)
+                        selectionBottomActions(selectableCopies: selectableCopies)
                     }
                     .padding(.horizontal, 16)
                     .padding(.vertical, 10)
@@ -285,6 +257,25 @@ struct DuplicateMediaView: View {
         } message: {
             Text(errorMessage ?? "")
         }
+    }
+
+    @ViewBuilder
+    private func selectionBottomActions(selectableCopies: Set<UUID>) -> some View {
+        Button("全选重复项") { selectedIDs = selectableCopies }
+            .disabled(selectableCopies.isEmpty || selectedIDs == selectableCopies)
+
+        Spacer()
+
+        Button(role: .destructive) {
+            showingTrashConfirmation = true
+        } label: {
+            if selectedIDs.isEmpty {
+                Text("删除")
+            } else {
+                Text("删除 (\(selectedIDs.count))")
+            }
+        }
+        .disabled(selectedIDs.isEmpty)
     }
 
     private var candidates: [VaultItem] {

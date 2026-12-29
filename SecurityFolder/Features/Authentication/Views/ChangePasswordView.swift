@@ -59,11 +59,17 @@ struct ChangePasswordView: View {
             List {
                 switch stage {
                 case .verifyCurrent:
-                    verifyCurrentSection
+                    passcodeEntrySection(
+                        title: String(localized: "输入密码"),
+                        helper: String(localized: "输入用于解锁此应用的密码"),
+                        kind: currentKind,
+                        text: $currentPasscode,
+                        assetImageName: "custom.wheel"
+                    )
                 case .chooseKind:
                     chooseKindSection
                 case .enterPrimaryNew:
-                    newPasscodeSection(
+                    passcodeEntrySection(
                         title: String(localized: "输入新密码"),
                         helper: selectedKind == .custom
                             ? String(localized: "请使用大于 6 位且至少包含 1 个字母的密码。")
@@ -72,7 +78,7 @@ struct ChangePasswordView: View {
                         text: $primaryDraft.primaryValue
                     )
                 case .confirmPrimaryNew:
-                    confirmPasscodeSection(
+                    passcodeEntrySection(
                         title: String(localized: "确认新密码"),
                         helper: String(localized: "请再次输入同样的密码。"),
                         kind: selectedKind,
@@ -81,7 +87,7 @@ struct ChangePasswordView: View {
                 case .verifySecondaryCurrent:
                     verifySecondarySection
                 case .enterSecondaryNew:
-                    newPasscodeSection(
+                    passcodeEntrySection(
                         title: String.localizedStringWithFormat(
                             String(localized: "修改%@的密码"),
                             counterpartSpaceName
@@ -95,21 +101,21 @@ struct ChangePasswordView: View {
                         text: $secondaryDraft.primaryValue
                     )
                 case .confirmSecondaryNew:
-                    confirmPasscodeSection(
+                    passcodeEntrySection(
                         title: String.localizedStringWithFormat(String(localized: "确认%@的密码"), counterpartSpaceName),
                         helper: String(localized: "请再次输入同样的密码。"),
                         kind: selectedKind,
                         text: $secondaryDraft.confirmationValue
                     )
                 case .enterPrimaryCoercion:
-                    newPasscodeSection(
+                    passcodeEntrySection(
                         title: String(localized: "修改胁迫密码"),
                         helper: String.localizedStringWithFormat(String(localized: "胁迫密码需要改成同样的密码类型：%@。"), selectedKind.title),
                         kind: selectedKind,
                         text: $coercionDraft.primaryValue
                     )
                 case .confirmPrimaryCoercion:
-                    confirmPasscodeSection(
+                    passcodeEntrySection(
                         title: String(localized: "确认胁迫密码"),
                         helper: String(localized: "请再次输入胁迫密码。"),
                         kind: selectedKind,
@@ -335,57 +341,6 @@ struct ChangePasswordView: View {
 
     // MARK: - 局部视图组件 (Subviews)
 
-    private var verifyCurrentSection: some View {
-        Section {
-            VStack(spacing: 16) {
-                Image("custom.wheel")
-                    .resizable() // 允许图片改变原始尺寸
-                    .scaledToFit() // 保持比例缩放
-                    .frame(width: 56, height: 56) // 限制长宽大小
-                    .foregroundStyle(.tint) // 颜色跟随当前 App 的强调色（默认是蓝色）
-                    .padding(.top, 2) // 让图标距离卡片顶部边缘有一定的距离
-                    .accessibilityHidden(true) // 告诉 VoiceOver 忽略这个图示，避免向盲人重复播报无意义的装饰信息
-
-                            Text(String(localized: "输入密码"))
-                    .font(.title3) // title3 提供一个稍微大一点的默认大小
-                    .fontWeight(.bold) // 加粗显示
-
-                Text(String(localized: "输入用于解锁此应用的密码"))
-                    .font(.subheadline) // subheadline 比 title3 细一点，小一点
-                    .foregroundStyle(.secondary) // 次要文字颜色，通常表现为灰色
-                    .multilineTextAlignment(.center) // 如果文字太长被折叠到两行，让它们保持居中对齐
-                
-                if currentKind == .custom {
-                    AutoFocusSecureField(
-                        title: String(localized: "密码"),
-                        text: $currentPasscode,
-                        autoFocus: true,
-                        submitLabel: currentSubmitLabel,
-                        shakeTrigger: errorShakeCount
-                    ) {
-                        if !isSaving && !primaryActionDisabled {
-                            handlePrimaryAction()
-                        }
-                    }
-                    .id(stage)
-                    .padding(.horizontal) // 让输入框距离左右两边有留白
-                } else {
-                    NativeNumericPasscodeField(
-                        title: "", 
-                        prompt: "", 
-                        value: $currentPasscode, // 当前的输入值双向绑定
-                        expectedLength: currentKind.expectedLength, // 期望的长度（4或6）
-                        autoFocus: true,
-                        shakeTrigger: errorShakeCount
-                    )
-                    .id(stage)
-                    .padding(.vertical, 8) // 上下留出间隙
-                }
-            }
-            .listRowBackground(Color.clear) // 隐藏 List 默认的白色卡片背景，让内容直接显示在灰色底色上
-        }
-    }
-
     private var chooseKindSection: some View {
         Section {
             Picker(String(localized: "密码类型"), selection: $primaryDraft.kind) {
@@ -450,51 +405,27 @@ struct ChangePasswordView: View {
     }
 
     @ViewBuilder
-    private func newPasscodeSection(
-        title: String,
-        helper: String,
-        kind: AppPasscodeKind,
-        text: Binding<String>
-    ) -> some View {
-        passcodeEntrySection(
-            title: title,
-            helper: helper,
-            kind: kind,
-            text: text
-        )
-    }
-
-    @ViewBuilder
-    private func confirmPasscodeSection(
-        title: String,
-        helper: String,
-        kind: AppPasscodeKind,
-        text: Binding<String>
-    ) -> some View {
-        passcodeEntrySection(
-            title: title,
-            helper: helper,
-            kind: kind,
-            text: text
-        )
-    }
-
-    @ViewBuilder
     private func passcodeEntrySection(
         title: String,
-        helper: String, // 底部用来补充说明的小字
-        kind: AppPasscodeKind, // 密码类型：4位、6位 或 自定义
-        text: Binding<String> // 和外面哪个变量做双向绑定
+        helper: String,
+        kind: AppPasscodeKind,
+        text: Binding<String>,
+        assetImageName: String? = nil
     ) -> some View {
         Section {
             VStack(spacing: 16) {
-                Image(systemName: "key.viewfinder")
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: 56, height: 56)
-                    .foregroundStyle(.tint)
-                    .padding(.top, 2)
-                    .accessibilityHidden(true)
+                Group {
+                    if let assetImageName {
+                        Image(assetImageName).resizable()
+                    } else {
+                        Image(systemName: "key.viewfinder").resizable()
+                    }
+                }
+                .scaledToFit()
+                .frame(width: 56, height: 56)
+                .foregroundStyle(.tint)
+                .padding(.top, 2)
+                .accessibilityHidden(true)
 
                 Text(title)
                     .font(.title3)
@@ -507,34 +438,20 @@ struct ChangePasswordView: View {
                         .multilineTextAlignment(.center)
                 }
 
-                if kind == .custom {
-                    AutoFocusSecureField(
-                        title: String(localized: "密码"),
-                        text: text,
-                        autoFocus: true,
-                        submitLabel: currentSubmitLabel,
-                        shakeTrigger: errorShakeCount
-                    ) {
+                PasscodeInputField(
+                    kind: kind,
+                    value: text,
+                    submitLabel: currentSubmitLabel,
+                    shakeTrigger: errorShakeCount,
+                    onSubmit: {
                         if !isSaving && !primaryActionDisabled {
                             handlePrimaryAction()
                         }
                     }
-                    .id(stage)
-                    .padding(.horizontal)
-                } else {
-                    NativeNumericPasscodeField(
-                        title: "", 
-                        prompt: "",
-                        value: text,
-                        expectedLength: kind.expectedLength,
-                        autoFocus: true,
-                        shakeTrigger: errorShakeCount
-                    )
-                    .id(stage)
-                    .padding(.vertical, 8)
-                }
+                )
+                .id(stage)
             }
-            .listRowBackground(Color.clear) // 去除卡片白底
+            .listRowBackground(Color.clear)
         }
     }
 

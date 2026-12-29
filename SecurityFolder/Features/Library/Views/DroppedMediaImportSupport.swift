@@ -504,3 +504,47 @@ extension View {
         )
     }
 }
+
+struct MediaImportProgressSheet: View {
+    @ObservedObject var viewModel: MediaLibraryViewModel
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    VStack(spacing: 16) {
+                        ProgressView(value: viewModel.importProgressValue)
+                            .progressViewStyle(.linear)
+
+                        VStack(spacing: 6) {
+                            Text(viewModel.importProgressTitle.isEmpty ? String(localized: "正在导入") : viewModel.importProgressTitle)
+                                .font(.headline)
+                            if !viewModel.importProgressDetail.isEmpty {
+                                Text(viewModel.importProgressDetail)
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
+                                    .multilineTextAlignment(.center)
+                            }
+                            Text(String.localizedStringWithFormat(String(localized: "%lld%%"), Int64(viewModel.importProgressValue * 100)))
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 8)
+                }
+
+                Section {
+                    Button(String(localized: "停止"), role: .destructive) {
+                        viewModel.cancelImport()
+                    }
+                } footer: {
+                    Text(String(localized: "停止后，本次未完成的导入会立即终止。"))
+                }
+            }
+            .navigationTitle(String(localized: "正在导入"))
+            .navigationBarTitleDisplayMode(.inline)
+            .interactiveDismissDisabled(true)
+        }
+    }
+}

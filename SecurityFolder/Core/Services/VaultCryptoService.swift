@@ -297,43 +297,11 @@ final class VaultCryptoService {
 
         var decryptedData = Data()
         let inputHandle = try FileHandle(forReadingFrom: encryptedURL)
-        defer {
-            try? inputHandle.close()
-        }
+        defer { try? inputHandle.close() }
 
-        _ = try readExact(from: inputHandle, byteCount: Self.fileMagic.count)
-        _ = try readExact(from: inputHandle, byteCount: 1)
-        _ = try readExact(from: inputHandle, byteCount: 4)
-
-        let chunksStart = try inputHandle.offset()
-        let fileEnd = try inputHandle.seekToEnd()
-        try inputHandle.seek(toOffset: chunksStart)
-        let maxSealedLength = chunkSize + 28
-
-        while true {
-            let lengthData = try inputHandle.read(upToCount: 4) ?? Data()
-            if lengthData.isEmpty {
-                break
-            }
-
-            guard lengthData.count == 4 else {
-                throw VaultCryptoError.invalidEncryptedFile
-            }
-
-            let sealedLength = Int(UInt32(bigEndianData: lengthData))
-            let offset = try inputHandle.offset()
-            guard sealedLength >= 28,
-                  sealedLength <= maxSealedLength,
-                  offset <= fileEnd,
-                  UInt64(sealedLength) <= fileEnd - offset else {
-                throw VaultCryptoError.invalidEncryptedFile
-            }
-            let combinedData = try readExact(from: inputHandle, byteCount: sealedLength)
-            let sealedBox = try AES.GCM.SealedBox(combined: combinedData)
-            let plaintext = try AES.GCM.open(sealedBox, using: key)
+        try forEachEncryptedChunk(in: inputHandle, using: key) { plaintext in
             decryptedData.append(plaintext)
         }
-
         return decryptedData
     }
 
@@ -545,42 +513,15 @@ final class VaultCryptoService {
         }
 
         let inputHandle = try FileHandle(forReadingFrom: encryptedURL)
-        defer {
-            try? inputHandle.close()
-        }
+        defer { try? inputHandle.close() }
 
-        _ = try readExact(from: inputHandle, byteCount: Self.fileMagic.count)
-        _ = try readExact(from: inputHandle, byteCount: 1)
-        _ = try readExact(from: inputHandle, byteCount: 4)
-
-        let chunksStart = try inputHandle.offset()
-        let fileEnd = try inputHandle.seekToEnd()
-        try inputHandle.seek(toOffset: chunksStart)
-        let maxSealedLength = chunkSize + 28
-
+        let (fileEnd, maxSealedLength) = try readEncryptedFileHeader(from: inputHandle)
         var plaintextByteCount: Int64 = 0
-        while true {
-            let lengthData = try inputHandle.read(upToCount: 4) ?? Data()
-            if lengthData.isEmpty {
-                break
-            }
-
-            guard lengthData.count == 4 else {
-                throw VaultCryptoError.invalidEncryptedFile
-            }
-
-            let sealedLength = Int(UInt32(bigEndianData: lengthData))
+        while let sealedLength = try nextChunkSealedLength(from: inputHandle, fileEnd: fileEnd, maxSealedLength: maxSealedLength) {
             let offset = try inputHandle.offset()
-            guard sealedLength >= 28,
-                  sealedLength <= maxSealedLength,
-                  offset <= fileEnd,
-                  UInt64(sealedLength) <= fileEnd - offset else {
-                throw VaultCryptoError.invalidEncryptedFile
-            }
             try inputHandle.seek(toOffset: offset + UInt64(sealedLength))
             plaintextByteCount += Int64(sealedLength - 28)
         }
-
         return plaintextByteCount
     }
 
@@ -615,42 +556,9 @@ final class VaultCryptoService {
         }
 
         let inputHandle = try FileHandle(forReadingFrom: encryptedURL)
-        defer {
-            try? inputHandle.close()
-        }
+        defer { try? inputHandle.close() }
 
-        _ = try readExact(from: inputHandle, byteCount: Self.fileMagic.count)
-        _ = try readExact(from: inputHandle, byteCount: 1)
-        _ = try readExact(from: inputHandle, byteCount: 4)
-
-        let chunksStart = try inputHandle.offset()
-        let fileEnd = try inputHandle.seekToEnd()
-        try inputHandle.seek(toOffset: chunksStart)
-        while true {
-            let didReadChunk = try autoreleasepool { () throws -> Bool in
-                let lengthData = try inputHandle.read(upToCount: 4) ?? Data()
-                guard !lengthData.isEmpty else { return false }
-
-                guard lengthData.count == 4 else {
-                    throw VaultCryptoError.invalidEncryptedFile
-                }
-
-                let sealedLength = Int(UInt32(bigEndianData: lengthData))
-                let offset = try inputHandle.offset()
-                guard sealedLength >= 28,
-                      sealedLength <= chunkSize + 28,
-                      offset <= fileEnd,
-                      UInt64(sealedLength) <= fileEnd - offset else {
-                    throw VaultCryptoError.invalidEncryptedFile
-                }
-                let combinedData = try readExact(from: inputHandle, byteCount: sealedLength)
-                let sealedBox = try AES.GCM.SealedBox(combined: combinedData)
-                let plaintext = try AES.GCM.open(sealedBox, using: key)
-                try onChunk(plaintext)
-                return true
-            }
-            if !didReadChunk { break }
-        }
+        try forEachEncryptedChunk(in: inputHandle, using: key, onChunk: onChunk)
     }
 
     /// 创建一个写入器，把导入备份里解出的明文流重新封装为当前设备可读的加密媒体文件。
@@ -685,35 +593,86 @@ final class VaultCryptoService {
         )
     }
 
-    nonisolated private func encryptFile(
-        from sourceURL: URL,
+    nonisolated private func readEncryptedFileHeader(from inputHandle: FileHandle) throws -> (fileEnd: UInt64, maxSealedLength: Int) {
+        let magic = try readExact(from: inputHandle, byteCount: Self.fileMagic.count)
+        let versionData = try readExact(from: inputHandle, byteCount: 1)
+        let chunkSizeData = try readExact(from: inputHandle, byteCount: 4)
+        let headerChunkSize = Int(UInt32(bigEndianData: chunkSizeData))
+        guard magic == Self.fileMagic,
+              versionData.first == Self.fileVersion,
+              headerChunkSize > 0,
+              headerChunkSize <= max(chunkSize, 16 * 1_024 * 1_024) else {
+            throw VaultCryptoError.invalidEncryptedFile
+        }
+        let chunksStart = try inputHandle.offset()
+        let fileEnd = try inputHandle.seekToEnd()
+        try inputHandle.seek(toOffset: chunksStart)
+        return (fileEnd, headerChunkSize + 28)
+    }
+
+    nonisolated private func nextChunkSealedLength(
+        from inputHandle: FileHandle,
+        fileEnd: UInt64,
+        maxSealedLength: Int
+    ) throws -> Int? {
+        let lengthData = try inputHandle.read(upToCount: 4) ?? Data()
+        if lengthData.isEmpty { return nil }
+        guard lengthData.count == 4 else { throw VaultCryptoError.invalidEncryptedFile }
+        let sealedLength = Int(UInt32(bigEndianData: lengthData))
+        let offset = try inputHandle.offset()
+        guard sealedLength >= 28,
+              sealedLength <= maxSealedLength,
+              offset <= fileEnd,
+              UInt64(sealedLength) <= fileEnd - offset else {
+            throw VaultCryptoError.invalidEncryptedFile
+        }
+        return sealedLength
+    }
+
+    nonisolated private func forEachEncryptedChunk(
+        in inputHandle: FileHandle,
+        using key: SymmetricKey,
+        shouldAbort: (() -> Bool)? = nil,
+        onChunk: (Data) throws -> Void
+    ) throws {
+        let (fileEnd, maxSealedLength) = try readEncryptedFileHeader(from: inputHandle)
+        while true {
+            let didReadChunk = try autoreleasepool { () throws -> Bool in
+                if shouldAbort?() == true { throw VaultCryptoError.keyUnavailable }
+                guard let sealedLength = try nextChunkSealedLength(from: inputHandle, fileEnd: fileEnd, maxSealedLength: maxSealedLength) else {
+                    return false
+                }
+                let combinedData = try readExact(from: inputHandle, byteCount: sealedLength)
+                let sealedBox = try AES.GCM.SealedBox(combined: combinedData)
+                let plaintext = try AES.GCM.open(sealedBox, using: key)
+                if shouldAbort?() == true { throw VaultCryptoError.keyUnavailable }
+                try onChunk(plaintext)
+                return true
+            }
+            if !didReadChunk { break }
+        }
+    }
+
+    nonisolated private func writeEncryptedChunks(
         to destinationURL: URL,
         using key: SymmetricKey,
-        progress: ((_ processedUnits: Int64, _ totalUnits: Int64) -> Void)? = nil
+        nextChunk: () throws -> Data?
     ) throws {
         let tempURL = destinationURL
             .deletingLastPathComponent()
             .appendingPathComponent(".\(UUID().uuidString).tmp")
-        let totalUnits = sourceFileSize(at: sourceURL)
-        var processedUnits: Int64 = 0
-
         if fileManager.fileExists(atPath: tempURL.path(percentEncoded: false)) {
             try fileManager.removeItem(at: tempURL)
         }
-
         fileManager.createFile(
             atPath: tempURL.path(percentEncoded: false),
             contents: nil,
             attributes: [.protectionKey: FileProtectionType.complete]
         )
-        let inputHandle = try FileHandle(forReadingFrom: sourceURL)
         let outputHandle = try FileHandle(forWritingTo: tempURL)
         var outputClosed = false
         defer {
-            try? inputHandle.close()
-            if !outputClosed {
-                try? outputHandle.close()
-            }
+            if !outputClosed { try? outputHandle.close() }
         }
 
         do {
@@ -722,20 +681,17 @@ final class VaultCryptoService {
             try outputHandle.write(contentsOf: data(from: UInt32(chunkSize)))
 
             while true {
-                let chunk = try inputHandle.read(upToCount: chunkSize) ?? Data()
-                if chunk.isEmpty {
-                    break
+                let didWrite = try autoreleasepool { () throws -> Bool in
+                    guard let chunk = try nextChunk(), !chunk.isEmpty else { return false }
+                    let sealedBox = try AES.GCM.seal(chunk, using: key)
+                    guard let combined = sealedBox.combined else {
+                        throw VaultCryptoError.corruptEncryptedChunk
+                    }
+                    try outputHandle.write(contentsOf: data(from: UInt32(combined.count)))
+                    try outputHandle.write(contentsOf: combined)
+                    return true
                 }
-
-                let sealedBox = try AES.GCM.seal(chunk, using: key)
-                guard let combined = sealedBox.combined else {
-                    throw VaultCryptoError.corruptEncryptedChunk
-                }
-
-                try outputHandle.write(contentsOf: data(from: UInt32(combined.count)))
-                try outputHandle.write(contentsOf: combined)
-                processedUnits += Int64(chunk.count)
-                progress?(processedUnits, totalUnits)
+                if !didWrite { break }
             }
             try outputHandle.synchronize()
             try outputHandle.close()
@@ -753,59 +709,34 @@ final class VaultCryptoService {
         }
     }
 
+    nonisolated private func encryptFile(
+        from sourceURL: URL,
+        to destinationURL: URL,
+        using key: SymmetricKey,
+        progress: ((_ processedUnits: Int64, _ totalUnits: Int64) -> Void)? = nil
+    ) throws {
+        let totalUnits = sourceFileSize(at: sourceURL)
+        var processedUnits: Int64 = 0
+        let inputHandle = try FileHandle(forReadingFrom: sourceURL)
+        defer { try? inputHandle.close() }
+
+        try writeEncryptedChunks(to: destinationURL, using: key) {
+            let chunk = try inputHandle.read(upToCount: chunkSize) ?? Data()
+            guard !chunk.isEmpty else { return nil }
+            processedUnits += Int64(chunk.count)
+            progress?(processedUnits, totalUnits)
+            return chunk
+        }
+    }
+
     nonisolated private func writeEncryptedData(_ plaintextData: Data, to destinationURL: URL, using key: SymmetricKey) throws {
-        let tempURL = destinationURL
-            .deletingLastPathComponent()
-            .appendingPathComponent(".\(UUID().uuidString).tmp")
-
-        if fileManager.fileExists(atPath: tempURL.path(percentEncoded: false)) {
-            try fileManager.removeItem(at: tempURL)
-        }
-
-        fileManager.createFile(
-            atPath: tempURL.path(percentEncoded: false),
-            contents: nil,
-            attributes: [.protectionKey: FileProtectionType.complete]
-        )
-        let outputHandle = try FileHandle(forWritingTo: tempURL)
-        var outputClosed = false
-        defer {
-            if !outputClosed {
-                try? outputHandle.close()
-            }
-        }
-
-        do {
-            try outputHandle.write(contentsOf: Self.fileMagic)
-            try outputHandle.write(contentsOf: data(from: Self.fileVersion))
-            try outputHandle.write(contentsOf: data(from: UInt32(chunkSize)))
-
-            var offset = 0
-            while offset < plaintextData.count {
-                let nextOffset = min(offset + chunkSize, plaintextData.count)
-                let chunk = plaintextData.subdata(in: offset..<nextOffset)
-                let sealedBox = try AES.GCM.seal(chunk, using: key)
-                guard let combined = sealedBox.combined else {
-                    throw VaultCryptoError.corruptEncryptedChunk
-                }
-
-                try outputHandle.write(contentsOf: data(from: UInt32(combined.count)))
-                try outputHandle.write(contentsOf: combined)
-                offset = nextOffset
-            }
-            try outputHandle.synchronize()
-            try outputHandle.close()
-            outputClosed = true
-
-            if fileManager.fileExists(atPath: destinationURL.path(percentEncoded: false)) {
-                _ = try fileManager.replaceItemAt(destinationURL, withItemAt: tempURL)
-            } else {
-                try fileManager.moveItem(at: tempURL, to: destinationURL)
-            }
-            try protectFile(at: destinationURL)
-        } catch {
-            try? fileManager.removeItem(at: tempURL)
-            throw error
+        var offset = 0
+        try writeEncryptedChunks(to: destinationURL, using: key) {
+            guard offset < plaintextData.count else { return nil }
+            let nextOffset = min(offset + chunkSize, plaintextData.count)
+            let chunk = plaintextData.subdata(in: offset..<nextOffset)
+            offset = nextOffset
+            return chunk
         }
     }
 
@@ -852,42 +783,7 @@ final class VaultCryptoService {
         }
 
         do {
-            _ = try readExact(from: inputHandle, byteCount: Self.fileMagic.count)
-            _ = try readExact(from: inputHandle, byteCount: 1)
-            _ = try readExact(from: inputHandle, byteCount: 4)
-
-            let chunksStart = try inputHandle.offset()
-            let fileEnd = try inputHandle.seekToEnd()
-            try inputHandle.seek(toOffset: chunksStart)
-            let maxSealedLength = chunkSize + 28
-
-            while true {
-                if shouldAbort?() == true {
-                    throw VaultCryptoError.keyUnavailable
-                }
-                let lengthData = try inputHandle.read(upToCount: 4) ?? Data()
-                if lengthData.isEmpty {
-                    break
-                }
-
-                guard lengthData.count == 4 else {
-                    throw VaultCryptoError.invalidEncryptedFile
-                }
-
-                let sealedLength = Int(UInt32(bigEndianData: lengthData))
-                let offset = try inputHandle.offset()
-                guard sealedLength >= 28,
-                      sealedLength <= maxSealedLength,
-                      offset <= fileEnd,
-                      UInt64(sealedLength) <= fileEnd - offset else {
-                    throw VaultCryptoError.invalidEncryptedFile
-                }
-                let combinedData = try readExact(from: inputHandle, byteCount: sealedLength)
-                let sealedBox = try AES.GCM.SealedBox(combined: combinedData)
-                let plaintext = try AES.GCM.open(sealedBox, using: key)
-                if shouldAbort?() == true {
-                    throw VaultCryptoError.keyUnavailable
-                }
+            try forEachEncryptedChunk(in: inputHandle, using: key, shouldAbort: shouldAbort) { plaintext in
                 try outputHandle.write(contentsOf: plaintext)
             }
         } catch {

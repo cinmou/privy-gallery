@@ -153,17 +153,17 @@ struct AppLockService {
             return .failure(message: String(localized: "当前还没有可解锁的空间。"))
         }
 
+        // Coercion passcode is global; check once before checking per-space passcodes or lockout.
+        if allowCoercionTrigger, matchesCoercionPasscode(passcode, for: .spaceA) {
+            EmergencyWipeService().performCoercionWipeAndTerminate()
+        }
+
         if let remaining = unlockLockoutRemaining() {
-            // The coercion passcode must keep working while ordinary attempts are locked out.
-            if allowCoercionTrigger,
-               configuredSpaces.contains(where: { matchesCoercionPasscode(normalizePotentialPasscode(passcode, for: $0), for: $0) }) {
-                EmergencyWipeService().performCoercionWipeAndTerminate()
-            }
             return .failure(message: lockoutMessage(remaining: remaining))
         }
 
         for space in configuredSpaces {
-            let result = validate(passcode: passcode, for: space, allowCoercionTrigger: allowCoercionTrigger)
+            let result = validate(passcode: passcode, for: space, allowCoercionTrigger: false)
             if case .success = result {
                 resetUnlockThrottle()
                 return result

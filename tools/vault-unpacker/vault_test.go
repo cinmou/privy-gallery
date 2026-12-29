@@ -10,6 +10,7 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -77,9 +78,13 @@ func buildInnerArchive(t *testing.T, man manifest, media map[string][]byte) []by
 // archive, using the same KDF, nonce/tag layout and AAD.
 func buildVault(t *testing.T, password string, formatVersion, partIndex, totalParts int, archive []byte) []byte {
 	t.Helper()
+	return buildVaultWithRounds(t, password, formatVersion, partIndex, totalParts, minKDFRounds, archive)
+}
+
+func buildVaultWithRounds(t *testing.T, password string, formatVersion, partIndex, totalParts, rounds int, archive []byte) []byte {
+	t.Helper()
 	salt := make([]byte, 32)
 	rand.Read(salt)
-	rounds := 600000
 	key, err := pbkdf2.Key(sha256.New, password, salt, rounds, 32)
 	if err != nil {
 		t.Fatal(err)
@@ -115,7 +120,7 @@ func buildVault(t *testing.T, password string, formatVersion, partIndex, totalPa
 		plain := archive[off:end]
 		nonce := make([]byte, 12)
 		rand.Read(nonce)
-		aad := []byte(sprintfAAD(partIndex, totalParts, chunkIndex, int64(len(archive))))
+		aad := []byte(fmt.Sprintf("SVEX-v2|%d|%d|%d|%d", partIndex, totalParts, chunkIndex, int64(len(archive))))
 		sealed := gcm.Seal(nil, nonce, plain, aad)
 		ciphertext := sealed[:len(sealed)-16]
 		tag := sealed[len(sealed)-16:]
@@ -131,34 +136,6 @@ func buildVault(t *testing.T, password string, formatVersion, partIndex, totalPa
 		chunkIndex++
 	}
 	return buf.Bytes()
-}
-
-func sprintfAAD(partIndex, totalParts, chunkIndex int, archiveByteCount int64) string {
-	return "SVEX-v2|" +
-		itoa(partIndex) + "|" + itoa(totalParts) + "|" + itoa(chunkIndex) + "|" + itoa64(archiveByteCount)
-}
-
-func itoa(v int) string { return itoa64(int64(v)) }
-func itoa64(v int64) string {
-	if v == 0 {
-		return "0"
-	}
-	neg := v < 0
-	if neg {
-		v = -v
-	}
-	var b [20]byte
-	i := len(b)
-	for v > 0 {
-		i--
-		b[i] = byte('0' + v%10)
-		v /= 10
-	}
-	if neg {
-		i--
-		b[i] = '-'
-	}
-	return string(b[i:])
 }
 
 func TestUnpackRoundTrip(t *testing.T) {
@@ -189,7 +166,7 @@ func TestUnpackRoundTrip(t *testing.T) {
 	}
 
 	archive := buildInnerArchive(t, man, media)
-	vaultBytes := buildVault(t, password, 2, 0, 1, archive)
+	vaultBytes := buildVaultWithRounds(t, password, 2, 0, 1, 600_000, archive)
 
 	dir := t.TempDir()
 	vaultPath := filepath.Join(dir, "test.vault")
@@ -232,7 +209,7 @@ func TestWrongPassword(t *testing.T) {
 		BlobEntries: []blobEntry{{RelativePath: "VaultStorage/x", ByteCount: int64(len(media["VaultStorage/x"]))}},
 	}
 	archive := buildInnerArchive(t, man, media)
-	vaultBytes := buildVault(t, password, 2, 0, 1, archive)
+	vaultBytes := buildVaultWithRounds(t, password, 2, 0, 1, 600_000, archive)
 
 	dir := t.TempDir()
 	vaultPath := filepath.Join(dir, "t.vault")

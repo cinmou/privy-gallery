@@ -37,6 +37,9 @@ enum AppSettingsKey {
     static let backupRestoreGuideShown = "backupRestoreGuideShown"
     static let backupFilesGuideShown = "backupFilesGuideShown"
     static let duplicateScanGuideShown = "duplicateScanGuideShown"
+    static let regularGridColumnCount = "AlbumDetail.regularGridColumnCount"
+    static let widgetFacadeAlbumSpaces = "PrivyGallery.WidgetFacadeAlbumSpaces.v1"
+    static let controlCenterTargetSpace = "PrivyGallery.ControlCenterTargetSpace.v1"
 
     // MARK: - Biometric routing
     static let biometricUnlockMode = "biometricUnlockMode"

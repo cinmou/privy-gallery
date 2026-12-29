@@ -7,6 +7,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 CORE = ROOT / 'SecurityFolder/Core'
+IN_MEMORY_KEYCHAIN = ROOT / 'tools/tests/helpers/in_memory_keychain.swift'
 
 
 def record(file, name, replacement):
@@ -19,10 +20,6 @@ def record(file, name, replacement):
 records = '\n'.join([
     record('EncryptedMetadataStore.swift', 'EncryptedAlbumRecord', 'MetadataAlbum'),
     record('EncryptedMetadataStore.swift', 'EncryptedItemRecord', 'MetadataItem'),
-    record('VaultBackupFormat.swift', 'VaultBackupAlbumRecord', 'ExportAlbum'),
-    record('VaultBackupFormat.swift', 'VaultBackupItemRecord', 'ExportItem'),
-    record('VaultBackupFormat.swift', 'VaultBackupAlbumRecord', 'ImportAlbum'),
-    record('VaultBackupFormat.swift', 'VaultBackupItemRecord', 'ImportItem'),
 ])
 def declaration(source, marker):
     start = source.index(marker)
@@ -99,8 +96,8 @@ let oldAlbum = try JSONSerialization.data(withJSONObject: albumJSON)
 let oldItem = try JSONSerialization.data(withJSONObject: itemJSON)
 let oldMetadataAlbum = try decoder.decode(MetadataAlbum.self, from: oldAlbum)
 let oldMetadataItem = try decoder.decode(MetadataItem.self, from: oldItem)
-let oldBackupAlbum = try decoder.decode(ImportAlbum.self, from: oldAlbum)
-let oldBackupItem = try decoder.decode(ImportItem.self, from: oldItem)
+let oldBackupAlbum = try decoder.decode(VaultBackupAlbumRecord.self, from: oldAlbum)
+let oldBackupItem = try decoder.decode(VaultBackupItemRecord.self, from: oldItem)
 check(oldMetadataAlbum.colorRawValue == nil && oldBackupAlbum.colorRawValue == nil, "Old albums must load without a color")
 check(oldMetadataItem.videoDuration == nil && oldBackupItem.videoDuration == nil, "Old items must load without duration")
 var coloredJSON = albumJSON
@@ -109,10 +106,10 @@ var timedJSON = itemJSON
 timedJSON["videoDuration"] = 3661.5
 let coloredData = try JSONSerialization.data(withJSONObject: coloredJSON)
 let timedData = try JSONSerialization.data(withJSONObject: timedJSON)
-let exportAlbum = try decoder.decode(ExportAlbum.self, from: coloredData)
-let exportItem = try decoder.decode(ExportItem.self, from: timedData)
-let restoredAlbum = try decoder.decode(ImportAlbum.self, from: encoder.encode(exportAlbum))
-let restoredItem = try decoder.decode(ImportItem.self, from: encoder.encode(exportItem))
+let exportAlbum = try decoder.decode(VaultBackupAlbumRecord.self, from: coloredData)
+let exportItem = try decoder.decode(VaultBackupItemRecord.self, from: timedData)
+let restoredAlbum = try decoder.decode(VaultBackupAlbumRecord.self, from: encoder.encode(exportAlbum))
+let restoredItem = try decoder.decode(VaultBackupItemRecord.self, from: encoder.encode(exportItem))
 check(restoredAlbum.colorRawValue == "#18A7C2", "Backup export/import must preserve album color")
 check(restoredItem.videoDuration == 3661.5, "Backup export/import must preserve duration")
 check(restoredItem.albumIDs == [id], "Backup export/import must preserve membership")
@@ -151,101 +148,12 @@ with tempfile.TemporaryDirectory(prefix='privy-metadata-tests-') as folder:
     source.write_text('import Foundation\n' + records + '\n' + checks)
     models = ['VaultSpaceKind', 'MediaAlbumKind', 'AlbumSortOption', 'MediaKind', 'VaultAlbum', 'VaultItem', 'AlbumColor']
     binary = folder / 'checks'
-    subprocess.run(['xcrun', 'swiftc', *[str(CORE / 'Models' / f'{m}.swift') for m in models], str(source), '-o', str(binary)], check=True)
+    subprocess.run(['xcrun', 'swiftc', *[str(CORE / 'Models' / f'{m}.swift') for m in models], str(CORE / 'Services/VaultBackupFormat.swift'), str(source), '-o', str(binary)], check=True)
     subprocess.run([str(binary)], check=True)
 
 # Second suite: real EncryptedMetadataStore + real VaultCryptoService space-promotion path normalization
 promotion_metadata_fixtures = r'''
 import Foundation
-import Security
-
-final class InMemoryKeychain {
-    static let shared = InMemoryKeychain()
-    private let lock = NSLock()
-    private var store: [String: Data] = [:]
-
-    private func compositeKey(service: String, account: String) -> String {
-        "\(service)::\(account)"
-    }
-
-    func add(_ query: CFDictionary) -> OSStatus {
-        guard let dict = query as? [String: Any],
-              let service = dict[kSecAttrService as String] as? String,
-              let account = dict[kSecAttrAccount as String] as? String,
-              let value = dict[kSecValueData as String] as? Data else {
-            return errSecParam
-        }
-        lock.lock()
-        defer { lock.unlock() }
-        let key = compositeKey(service: service, account: account)
-        if store[key] != nil { return errSecDuplicateItem }
-        store[key] = value
-        return errSecSuccess
-    }
-
-    func update(_ query: CFDictionary, _ attributes: CFDictionary) -> OSStatus {
-        guard let dict = query as? [String: Any],
-              let service = dict[kSecAttrService as String] as? String,
-              let account = dict[kSecAttrAccount as String] as? String,
-              let updates = attributes as? [String: Any],
-              let value = updates[kSecValueData as String] as? Data else {
-            return errSecParam
-        }
-        lock.lock()
-        defer { lock.unlock() }
-        let key = compositeKey(service: service, account: account)
-        guard store[key] != nil else { return errSecItemNotFound }
-        store[key] = value
-        return errSecSuccess
-    }
-
-    func copyMatching(_ query: CFDictionary, _ result: UnsafeMutablePointer<CFTypeRef?>?) -> OSStatus {
-        guard let dict = query as? [String: Any],
-              let service = dict[kSecAttrService as String] as? String,
-              let account = dict[kSecAttrAccount as String] as? String else {
-            return errSecParam
-        }
-        lock.lock()
-        defer { lock.unlock() }
-        let key = compositeKey(service: service, account: account)
-        guard let value = store[key] else { return errSecItemNotFound }
-        if (dict[kSecReturnData as String] as? Bool) == true {
-            result?.pointee = value as CFData
-        }
-        return errSecSuccess
-    }
-
-    func delete(_ query: CFDictionary) -> OSStatus {
-        guard let dict = query as? [String: Any],
-              let service = dict[kSecAttrService as String] as? String else {
-            return errSecParam
-        }
-        lock.lock()
-        defer { lock.unlock() }
-        if let account = dict[kSecAttrAccount as String] as? String {
-            let key = compositeKey(service: service, account: account)
-            return store.removeValue(forKey: key) != nil ? errSecSuccess : errSecItemNotFound
-        }
-        let prefix = "\(service)::"
-        let matchingKeys = store.keys.filter { $0.hasPrefix(prefix) }
-        matchingKeys.forEach { store.removeValue(forKey: $0) }
-        return matchingKeys.isEmpty ? errSecItemNotFound : errSecSuccess
-    }
-}
-
-func SecItemAdd(_ attributes: CFDictionary, _ result: UnsafeMutablePointer<CFTypeRef?>?) -> OSStatus {
-    InMemoryKeychain.shared.add(attributes)
-}
-func SecItemUpdate(_ query: CFDictionary, _ attributesToUpdate: CFDictionary) -> OSStatus {
-    InMemoryKeychain.shared.update(query, attributesToUpdate)
-}
-func SecItemCopyMatching(_ query: CFDictionary, _ result: UnsafeMutablePointer<CFTypeRef?>?) -> OSStatus {
-    InMemoryKeychain.shared.copyMatching(query, result)
-}
-@discardableResult
-func SecItemDelete(_ query: CFDictionary) -> OSStatus {
-    InMemoryKeychain.shared.delete(query)
-}
 
 final class MediaThumbnailService {
     static let shared = MediaThumbnailService()
@@ -354,6 +262,7 @@ with tempfile.TemporaryDirectory(prefix='privy-metadata-promotion-') as folder:
     binary = folder / 'promotion_checks'
     subprocess.run(
         ['xcrun', 'swiftc', '-parse-as-library', '-module-cache-path', str(folder / 'module-cache'),
+         str(IN_MEMORY_KEYCHAIN),
          str(folder / 'Fixtures.swift'),
          *[str(CORE / 'Models' / f'{m}.swift') for m in models],
          str(CORE / 'Services/VaultCryptoService.swift'),

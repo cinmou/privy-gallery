@@ -369,6 +369,7 @@ nonisolated enum WidgetFacadeStore {
     static func wipeAllFacadeData(
         defaults: UserDefaults? = nil,
         containerURL: URL? = nil,
+        preserveProStatus: Bool = false,
         reloadTimelines: Bool = true
     ) {
         let fileManager = FileManager.default
@@ -378,7 +379,9 @@ nonisolated enum WidgetFacadeStore {
         }
         if let store = defaults ?? appGroupDefaults() {
             store.removeObject(forKey: QuickEntryConstants.publicAlbumsDefaultsKey)
-            store.removeObject(forKey: QuickEntryConstants.isProUnlockedDefaultsKey)
+            if !preserveProStatus {
+                store.removeObject(forKey: QuickEntryConstants.isProUnlockedDefaultsKey)
+            }
             store.removeObject(forKey: QuickEntryConstants.handoffKindKey)
             store.removeObject(forKey: QuickEntryConstants.handoffAlbumIDKey)
             store.removeObject(forKey: QuickEntryConstants.handoffTimestampKey)
@@ -519,35 +522,44 @@ nonisolated enum QuickEntryTrigger: Equatable, Hashable, Sendable {
 
 /// 桌面小组件 URL 与控制中心短效 handoff 的编码、解析和消费工具。
 nonisolated enum QuickEntrySharedHandoff {
-    static func makeBlankWidgetURL() -> URL {
+    private static func makeURL(kind: String, albumID: UUID? = nil) -> URL {
         var components = URLComponents()
         components.scheme = QuickEntryConstants.urlScheme
         components.host = QuickEntryConstants.urlHost
-        components.queryItems = [
-            URLQueryItem(name: QuickEntryConstants.kindQueryItemName, value: QuickEntryConstants.blankKindValue)
-        ]
+        var items = [URLQueryItem(name: QuickEntryConstants.kindQueryItemName, value: kind)]
+        if let albumID {
+            items.append(URLQueryItem(name: QuickEntryConstants.albumIDQueryItemName, value: albumID.uuidString))
+        }
+        components.queryItems = items
         return components.url ?? URL(string: "privygallery://quick-entry?kind=blank")!
     }
 
+    private static func parseTrigger(kind: String, rawAlbumID: String?) -> QuickEntryTrigger? {
+        switch kind {
+        case QuickEntryConstants.blankKindValue:
+            return .blankWidget
+        case QuickEntryConstants.cameraKindValue:
+            return .disguiseCamera
+        case QuickEntryConstants.albumKindValue:
+            guard let rawAlbumID, let albumID = UUID(uuidString: rawAlbumID) else { return nil }
+            return .facadeAlbum(albumID)
+        case QuickEntryConstants.controlKindValue:
+            return .controlCenter
+        default:
+            return nil
+        }
+    }
+
+    static func makeBlankWidgetURL() -> URL {
+        makeURL(kind: QuickEntryConstants.blankKindValue)
+    }
+
     static func makeDisguiseCameraWidgetURL() -> URL {
-        var components = URLComponents()
-        components.scheme = QuickEntryConstants.urlScheme
-        components.host = QuickEntryConstants.urlHost
-        components.queryItems = [
-            URLQueryItem(name: QuickEntryConstants.kindQueryItemName, value: QuickEntryConstants.cameraKindValue)
-        ]
-        return components.url ?? URL(string: "privygallery://quick-entry?kind=camera")!
+        makeURL(kind: QuickEntryConstants.cameraKindValue)
     }
 
     static func makeFacadeAlbumURL(albumID: UUID) -> URL {
-        var components = URLComponents()
-        components.scheme = QuickEntryConstants.urlScheme
-        components.host = QuickEntryConstants.urlHost
-        components.queryItems = [
-            URLQueryItem(name: QuickEntryConstants.kindQueryItemName, value: QuickEntryConstants.albumKindValue),
-            URLQueryItem(name: QuickEntryConstants.albumIDQueryItemName, value: albumID.uuidString)
-        ]
-        return components.url ?? makeBlankWidgetURL()
+        makeURL(kind: QuickEntryConstants.albumKindValue, albumID: albumID)
     }
 
     static func parseTrigger(from url: URL) -> QuickEntryTrigger? {
@@ -557,45 +569,15 @@ nonisolated enum QuickEntrySharedHandoff {
               let kind = components.queryItems?.first(where: { $0.name == QuickEntryConstants.kindQueryItemName })?.value else {
             return nil
         }
-
-        switch kind {
-        case QuickEntryConstants.blankKindValue:
-            return .blankWidget
-        case QuickEntryConstants.cameraKindValue:
-            return .disguiseCamera
-        case QuickEntryConstants.albumKindValue:
-            guard let rawID = components.queryItems?.first(where: { $0.name == QuickEntryConstants.albumIDQueryItemName })?.value,
-                  let albumID = UUID(uuidString: rawID) else {
-                return nil
-            }
-            return .facadeAlbum(albumID)
-        case QuickEntryConstants.controlKindValue:
-            return .controlCenter
-        default:
-            return nil
-        }
+        let rawID = components.queryItems?.first(where: { $0.name == QuickEntryConstants.albumIDQueryItemName })?.value
+        return parseTrigger(kind: kind, rawAlbumID: rawID)
     }
 
     static func parseTrigger(from userInfo: [AnyHashable: Any]?) -> QuickEntryTrigger? {
         guard let kind = userInfo?[QuickEntryConstants.kindQueryItemName] as? String else {
             return nil
         }
-        switch kind {
-        case QuickEntryConstants.blankKindValue:
-            return .blankWidget
-        case QuickEntryConstants.cameraKindValue:
-            return .disguiseCamera
-        case QuickEntryConstants.albumKindValue:
-            guard let rawID = userInfo?[QuickEntryConstants.albumIDQueryItemName] as? String,
-                  let albumID = UUID(uuidString: rawID) else {
-                return nil
-            }
-            return .facadeAlbum(albumID)
-        case QuickEntryConstants.controlKindValue:
-            return .controlCenter
-        default:
-            return nil
-        }
+        return parseTrigger(kind: kind, rawAlbumID: userInfo?[QuickEntryConstants.albumIDQueryItemName] as? String)
     }
 
     static func recordPendingLaunch(
@@ -640,22 +622,7 @@ nonisolated enum QuickEntrySharedHandoff {
               abs(now.timeIntervalSince1970 - timestamp) <= QuickEntryConstants.handoffLifetimeSeconds else {
             return nil
         }
-
-        switch rawKind {
-        case QuickEntryConstants.blankKindValue:
-            return .blankWidget
-        case QuickEntryConstants.cameraKindValue:
-            return .disguiseCamera
-        case QuickEntryConstants.albumKindValue:
-            guard let rawAlbumID, let albumID = UUID(uuidString: rawAlbumID) else {
-                return nil
-            }
-            return .facadeAlbum(albumID)
-        case QuickEntryConstants.controlKindValue:
-            return .controlCenter
-        default:
-            return nil
-        }
+        return parseTrigger(kind: rawKind, rawAlbumID: rawAlbumID)
     }
 }
 

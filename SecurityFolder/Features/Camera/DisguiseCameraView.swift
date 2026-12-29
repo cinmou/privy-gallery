@@ -82,14 +82,14 @@ struct DisguiseCameraView: View {
 
     private var cameraWorkspace: some View {
         ZStack {
-            DisguiseCameraPreviewView(
+            VaultCameraPreviewView(
                 session: controller.captureSession,
                 onAttachLayer: { layer in
                     controller.attachPreviewLayer(layer)
                 },
-                onTapFocus: { layerPoint, viewPoint in
-                    controller.focus(at: layerPoint)
-                    showFocusIndicator(at: viewPoint)
+                onTapFocus: { point in
+                    controller.focus(at: point)
+                    showFocusIndicator(at: point)
                 },
                 onPinchBegan: {
                     controller.beginPinchZoom()
@@ -116,7 +116,7 @@ struct DisguiseCameraView: View {
             }
 
             if controller.isInterrupted {
-                interruptedOverlay
+                VaultCameraInterruptedOverlay()
             }
 
             VStack(spacing: 0) {
@@ -124,9 +124,12 @@ struct DisguiseCameraView: View {
                     .padding(.horizontal, 16)
                     .padding(.top, 10)
 
-                statusBanners
-                    .padding(.horizontal, 16)
-                    .padding(.top, 10)
+                VaultCameraStatusBanners(
+                    showMicrophoneMutedBanner: controller.mode == .video && controller.isMicrophoneMutedByPermission,
+                    transientErrorBanner: transientErrorBanner
+                )
+                .padding(.horizontal, 16)
+                .padding(.top, 10)
 
                 Spacer()
 
@@ -155,17 +158,7 @@ struct DisguiseCameraView: View {
     private var topBar: some View {
         ZStack {
             if controller.mode == .video, controller.isRecording {
-                HStack(spacing: 6) {
-                    Circle()
-                        .fill(Color.red)
-                        .frame(width: 8, height: 8)
-                    Text(Self.formattedDuration(controller.recordingDurationSeconds))
-                        .font(.subheadline.monospacedDigit().weight(.semibold))
-                        .foregroundStyle(.white)
-                }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6)
-                .background(.red.opacity(0.85), in: Capsule())
+                VaultCameraRecordingBadge(durationSeconds: controller.recordingDurationSeconds)
             } else {
                 Text(controller.mode.title)
                     .font(.subheadline.weight(.semibold))
@@ -201,16 +194,9 @@ struct DisguiseCameraView: View {
                 if controller.authorizationState == .authorized,
                    controller.isFlashControlAvailable,
                    !controller.isRecording {
-                    Button {
+                    VaultCameraFlashButton(flashMode: controller.flashMode) {
                         controller.cycleFlashMode()
-                    } label: {
-                        Image(systemName: controller.flashMode.systemImage)
-                            .font(.system(size: 17, weight: .medium))
-                            .foregroundStyle(controller.flashMode == .on ? Color.yellow : .white)
-                            .frame(width: 44, height: 44)
-                            .background(.black.opacity(0.45), in: Circle())
                     }
-                    .accessibilityLabel(controller.flashMode.accessibilityLabel)
                 } else {
                     Color.clear.frame(width: 44, height: 44)
                 }
@@ -218,38 +204,20 @@ struct DisguiseCameraView: View {
         }
     }
 
-    @ViewBuilder
-    private var statusBanners: some View {
-        VStack(spacing: 8) {
-            if controller.mode == .video, controller.isMicrophoneMutedByPermission {
-                Label(String(localized: "未开启麦克风，将录制无声视频"), systemImage: "mic.slash")
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .background(.black.opacity(0.55), in: Capsule())
-            }
-
-            if let transientErrorBanner {
-                Text(transientErrorBanner)
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(.white)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
-                    .background(.red.opacity(0.85), in: Capsule())
-            }
-        }
-    }
-
     private var bottomControls: some View {
         VStack(spacing: 16) {
             if !controller.zoomPresets.isEmpty {
-                zoomPresetBar
+                VaultCameraZoomPresetBar(
+                    presets: controller.zoomPresets,
+                    activePresetID: controller.activeZoomPresetID(),
+                    onSelect: { controller.selectZoomPreset($0) }
+                )
             }
 
             if !controller.isRecording {
-                modeSwitcherBar
+                VaultCameraModeSwitcherBar(selectedMode: controller.mode) {
+                    controller.selectMode($0)
+                }
             }
 
             HStack {
@@ -258,23 +226,22 @@ struct DisguiseCameraView: View {
 
                 Spacer()
 
-                shutterButton
+                VaultCameraShutterButton(
+                    mode: controller.mode,
+                    isRecording: controller.isRecording,
+                    isEnabled: controller.isSessionRunning,
+                    reduceMotion: reduceMotion,
+                    action: handleShutterTap
+                )
 
                 Spacer()
 
                 HStack {
                     Spacer()
                     if controller.canSwitchCamera && !controller.isRecording {
-                        Button {
+                        VaultCameraSwitchButton {
                             controller.toggleCameraPosition()
-                        } label: {
-                            Image(systemName: "arrow.triangle.2.circlepath.camera")
-                                .font(.system(size: 20, weight: .medium))
-                                .foregroundStyle(.white)
-                                .frame(width: 48, height: 48)
-                                .background(.white.opacity(0.18), in: Circle())
                         }
-                        .accessibilityLabel(String(localized: "切换摄像头"))
                     }
                 }
                 .frame(width: 84, alignment: .trailing)
@@ -286,50 +253,6 @@ struct DisguiseCameraView: View {
             RoundedRectangle(cornerRadius: 28, style: .continuous)
                 .fill(.black.opacity(0.45))
         )
-    }
-
-    private var zoomPresetBar: some View {
-        let activeID = controller.activeZoomPresetID()
-        return HStack(spacing: 10) {
-            ForEach(controller.zoomPresets) { preset in
-                let isSelected = preset.id == activeID
-                Button {
-                    controller.selectZoomPreset(preset)
-                } label: {
-                    Text(isSelected ? "\(preset.displayLabel)×" : preset.displayLabel)
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(isSelected ? Color.yellow : .white)
-                        .frame(minWidth: 36, minHeight: 36)
-                        .background(
-                            Circle()
-                                .fill(isSelected ? .black.opacity(0.65) : .black.opacity(0.35))
-                        )
-                }
-                .accessibilityLabel(
-                    String.localizedStringWithFormat(
-                        String(localized: "%@ 倍变焦"),
-                        preset.displayLabel
-                    )
-                )
-            }
-        }
-    }
-
-    private var modeSwitcherBar: some View {
-        HStack(spacing: 24) {
-            ForEach(VaultCameraCaptureMode.allCases) { mode in
-                let isSelected = controller.mode == mode
-                Button {
-                    controller.selectMode(mode)
-                } label: {
-                    Text(mode.title)
-                        .font(.subheadline.weight(isSelected ? .semibold : .regular))
-                        .foregroundStyle(isSelected ? Color.yellow : .white.opacity(0.72))
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 6)
-                }
-            }
-        }
     }
 
     @ViewBuilder
@@ -377,65 +300,6 @@ struct DisguiseCameraView: View {
         } else {
             Color.clear.frame(width: 48, height: 48)
         }
-    }
-
-    private var shutterButton: some View {
-        Button {
-            handleShutterTap()
-        } label: {
-            ZStack {
-                Circle()
-                    .stroke(.white, lineWidth: 4)
-                    .frame(width: 74, height: 74)
-
-                switch controller.mode {
-                case .photo:
-                    Circle()
-                        .fill(.white)
-                        .frame(width: 60, height: 60)
-                case .video:
-                    if controller.isRecording {
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .fill(Color.red)
-                            .frame(width: 30, height: 30)
-                    } else {
-                        Circle()
-                            .fill(Color.red)
-                            .frame(width: 60, height: 60)
-                    }
-                }
-            }
-            .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: controller.isRecording)
-            .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: controller.mode)
-        }
-        .disabled(!controller.isSessionRunning)
-        .accessibilityLabel(shutterAccessibilityLabel)
-    }
-
-    private var shutterAccessibilityLabel: String {
-        switch controller.mode {
-        case .photo:
-            return String(localized: "拍照")
-        case .video:
-            return controller.isRecording ? String(localized: "停止录像") : String(localized: "开始录像")
-        }
-    }
-
-    private var interruptedOverlay: some View {
-        VStack(spacing: 10) {
-            Image(systemName: "camera.metering.unknown")
-                .font(.title2)
-            Text(String(localized: "相机暂时不可用"))
-                .font(.headline)
-            Text(String(localized: "多任务分屏或系统占用结束后会自动恢复。"))
-                .font(.footnote)
-                .foregroundStyle(.white.opacity(0.75))
-                .multilineTextAlignment(.center)
-        }
-        .foregroundStyle(.white)
-        .padding(24)
-        .background(.black.opacity(0.72), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .padding(24)
     }
 
     private var permissionDeniedView: some View {
@@ -725,17 +589,6 @@ struct DisguiseCameraView: View {
         }
         return identifierBox.value
     }
-
-    static func formattedDuration(_ seconds: TimeInterval) -> String {
-        let total = max(0, Int(seconds))
-        let hours = total / 3600
-        let minutes = (total % 3600) / 60
-        let secs = total % 60
-        if hours > 0 {
-            return String(format: "%d:%02d:%02d", hours, minutes, secs)
-        }
-        return String(format: "%02d:%02d", minutes, secs)
-    }
 }
 
 // MARK: - Captured Preview Models & Fullscreen Viewer
@@ -891,7 +744,7 @@ private struct DisguiseCapturedItemPage: View {
                         if durationSeconds > 0 {
                             VStack {
                                 Spacer()
-                                Text(DisguiseCameraView.formattedDuration(durationSeconds))
+                                Text(VaultCameraDurationFormatter.format(durationSeconds))
                                     .font(.caption.monospacedDigit().weight(.semibold))
                                     .foregroundStyle(.white)
                                     .padding(.horizontal, 10)
@@ -945,94 +798,6 @@ private struct DisguiseCapturedItemPage: View {
                 newPlayer.play()
             }
         }
-    }
-}
-
-// MARK: - Camera Preview Representable
-
-private struct DisguiseCameraPreviewView: UIViewRepresentable {
-    let session: AVCaptureSession
-    let onAttachLayer: (AVCaptureVideoPreviewLayer) -> Void
-    let onTapFocus: (_ layerPoint: CGPoint, _ viewPoint: CGPoint) -> Void
-    let onPinchBegan: () -> Void
-    let onPinchChanged: (CGFloat) -> Void
-
-    func makeCoordinator() -> Coordinator {
-        Coordinator(
-            onTapFocus: onTapFocus,
-            onPinchBegan: onPinchBegan,
-            onPinchChanged: onPinchChanged
-        )
-    }
-
-    func makeUIView(context: Context) -> DisguiseCameraPreviewContainerView {
-        let view = DisguiseCameraPreviewContainerView()
-        view.backgroundColor = .black
-        view.previewLayer.session = session
-        view.previewLayer.videoGravity = .resizeAspectFill
-        onAttachLayer(view.previewLayer)
-
-        let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handleTap(_:)))
-        let pinch = UIPinchGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handlePinch(_:)))
-        view.addGestureRecognizer(tap)
-        view.addGestureRecognizer(pinch)
-        return view
-    }
-
-    func updateUIView(_ uiView: DisguiseCameraPreviewContainerView, context: Context) {
-        if uiView.previewLayer.session !== session {
-            uiView.previewLayer.session = session
-            onAttachLayer(uiView.previewLayer)
-        }
-        context.coordinator.onTapFocus = onTapFocus
-        context.coordinator.onPinchBegan = onPinchBegan
-        context.coordinator.onPinchChanged = onPinchChanged
-    }
-
-    final class Coordinator: NSObject {
-        var onTapFocus: (_ layerPoint: CGPoint, _ viewPoint: CGPoint) -> Void
-        var onPinchBegan: () -> Void
-        var onPinchChanged: (CGFloat) -> Void
-
-        init(
-            onTapFocus: @escaping (_ layerPoint: CGPoint, _ viewPoint: CGPoint) -> Void,
-            onPinchBegan: @escaping () -> Void,
-            onPinchChanged: @escaping (CGFloat) -> Void
-        ) {
-            self.onTapFocus = onTapFocus
-            self.onPinchBegan = onPinchBegan
-            self.onPinchChanged = onPinchChanged
-        }
-
-        @objc func handleTap(_ recognizer: UITapGestureRecognizer) {
-            guard recognizer.state == .ended,
-                  let view = recognizer.view as? DisguiseCameraPreviewContainerView else {
-                return
-            }
-            let point = recognizer.location(in: view)
-            onTapFocus(point, point)
-        }
-
-        @objc func handlePinch(_ recognizer: UIPinchGestureRecognizer) {
-            switch recognizer.state {
-            case .began:
-                onPinchBegan()
-            case .changed:
-                onPinchChanged(recognizer.scale)
-            default:
-                break
-            }
-        }
-    }
-}
-
-private final class DisguiseCameraPreviewContainerView: UIView {
-    override class var layerClass: AnyClass {
-        AVCaptureVideoPreviewLayer.self
-    }
-
-    var previewLayer: AVCaptureVideoPreviewLayer {
-        layer as! AVCaptureVideoPreviewLayer
     }
 }
 #endif

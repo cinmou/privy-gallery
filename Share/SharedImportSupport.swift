@@ -117,9 +117,16 @@ nonisolated final class SharedImportStore: @unchecked Sendable {
     static let shared = SharedImportStore()
 
     private let fileManager = FileManager.default
-    private let sharedDefaults = UserDefaults(suiteName: SharedImportConstants.appGroupIdentifier)
+    private let containerURLOverride: URL?
+    private let sharedDefaults: UserDefaults?
 
-    private init() {}
+    init(
+        containerURL: URL? = nil,
+        defaults: UserDefaults? = UserDefaults(suiteName: SharedImportConstants.appGroupIdentifier)
+    ) {
+        self.containerURLOverride = containerURL
+        self.sharedDefaults = defaults
+    }
 
     var appState: SharedImportAppState {
         get {
@@ -426,7 +433,7 @@ nonisolated final class SharedImportStore: @unchecked Sendable {
     }
 
     private func rootDirectory() throws -> URL {
-        guard let containerURL = fileManager.containerURL(forSecurityApplicationGroupIdentifier: SharedImportConstants.appGroupIdentifier) else {
+        guard let containerURL = containerURLOverride ?? fileManager.containerURL(forSecurityApplicationGroupIdentifier: SharedImportConstants.appGroupIdentifier) else {
             throw SharedImportError.appGroupUnavailable
         }
         return try ensureDirectory(containerURL.appendingPathComponent("SharedImports", isDirectory: true))

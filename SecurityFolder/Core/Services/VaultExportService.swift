@@ -653,108 +653,38 @@ nonisolated struct VaultExportService: Sendable {
         )
         let headerData = try JSONEncoder.vaultBackupEncoder.encode(header)
 
-        let inputHandle: FileHandle
-        do {
-            inputHandle = try FileHandle(forReadingFrom: archiveURL)
-        } catch {
-            #if DEBUG
-            VaultTransferLog.mark("export.error", "stage=encryptOpenInput index=\(part.partIndex + 1) \(debugErrorDetails(error))")
-            #endif
-            throw error
-        }
+        let inputHandle = try FileHandle(forReadingFrom: archiveURL)
         defer { try? inputHandle.close() }
 
         let outputDirectory = preferredOutputURL.deletingLastPathComponent()
-        #if DEBUG
-        VaultTransferLog.mark("export.encrypt.partial.parent.exists", "index=\(part.partIndex + 1) exists=\(fileManager.fileExists(atPath: outputDirectory.path(percentEncoded: false)))")
-        #endif
-        do {
-            try fileManager.createDirectory(at: outputDirectory, withIntermediateDirectories: true)
-        } catch {
-            #if DEBUG
-            VaultTransferLog.mark("export.error", "stage=createPartialParent index=\(part.partIndex + 1) \(debugErrorDetails(error))")
-            #endif
-            throw error
-        }
+        try fileManager.createDirectory(at: outputDirectory, withIntermediateDirectories: true)
 
-        var output: PartialOutputHandle?
+        var output: PartialOutputHandle? = try openPartialOutputHandle(preferredOutputURL, partIndex: part.partIndex)
         var finishedSuccessfully = false
-        defer {
-            if !finishedSuccessfully, let output {
-                try? fileManager.removeItem(at: output.url)
-            }
-        }
-        #if DEBUG
-        VaultTransferLog.mark(
-            "export.encrypt.output.open.begin",
-            "index=\(part.partIndex + 1) parentExists=\(fileManager.fileExists(atPath: outputDirectory.path(percentEncoded: false))) parentItems=\(debugDirectoryItemCount(outputDirectory))"
-        )
-        #endif
-        do {
-            output = try openPartialOutputHandle(preferredOutputURL, partIndex: part.partIndex)
-        } catch {
-            #if DEBUG
-            VaultTransferLog.mark(
-                "export.error",
-                "stage=encryptOpenOutput index=\(part.partIndex + 1) parentExists=\(fileManager.fileExists(atPath: outputDirectory.path(percentEncoded: false))) parentItems=\(debugDirectoryItemCount(outputDirectory)) \(debugErrorDetails(error))"
-            )
-            #endif
-            throw error
-        }
         defer {
             if let output {
                 try? output.handle.close()
+                if !finishedSuccessfully {
+                    try? fileManager.removeItem(at: output.url)
+                }
             }
         }
-        #if DEBUG
-        VaultTransferLog.mark(
-            "export.encrypt.output.open.done",
-            "index=\(part.partIndex + 1) parentExists=\(fileManager.fileExists(atPath: outputDirectory.path(percentEncoded: false))) partialExists=\(fileManager.fileExists(atPath: output?.url.path ?? "")) identity=\(debugIdentityComparison(for: output))"
-        )
-        #endif
 
         guard let openedOutput = output else {
             throw VaultExportError.failedToCreateBackupFile
         }
         let outputHandle = openedOutput.handle
 
-        // Only unlink the large archive after both input and output file
-        // handles are open. If output creation/opening fails, keeping the
-        // archive on disk makes the failure recoverable and easier to inspect.
-        #if DEBUG
-        VaultTransferLog.mark("export.encrypt.archive.unlink.begin", "index=\(part.partIndex + 1) bytes=\(archiveByteCount)")
-        #endif
-        do {
-            try fileManager.removeItem(at: archiveURL)
-            #if DEBUG
-            VaultTransferLog.mark("export.encrypt.archive.unlinked", "index=\(part.partIndex + 1) freedBytes=\(archiveByteCount)")
-            #endif
-        } catch {
-            #if DEBUG
-            VaultTransferLog.mark("export.error", "stage=encryptArchiveUnlink index=\(part.partIndex + 1) \(debugErrorDetails(error))")
-            #endif
-            // Continue: freeing the archive early is an optimization, not part
-            // of the encrypted file format.
-        }
+        // Unlink the large archive once both handles are open to reclaim disk space early.
+        try? fileManager.removeItem(at: archiveURL)
 
-        do {
-            try outputHandle.write(contentsOf: Self.vaultMagic)
-            try outputHandle.write(contentsOf: data(from: Self.vaultVersion))
-            try outputHandle.write(contentsOf: data(from: UInt32(headerData.count)))
-            try outputHandle.write(contentsOf: headerData)
-        } catch {
-            #if DEBUG
-            VaultTransferLog.mark("export.error", "stage=encryptWriteHeader index=\(part.partIndex + 1) \(debugErrorDetails(error))")
-            #endif
-            throw error
-        }
-        #if DEBUG
-        VaultTransferLog.mark("export.encrypt.header.written", "index=\(part.partIndex + 1) headerBytes=\(4 + 1 + 4 + headerData.count)")
-        #endif
+        try outputHandle.write(contentsOf: Self.vaultMagic)
+        try outputHandle.write(contentsOf: data(from: Self.vaultVersion))
+        try outputHandle.write(contentsOf: data(from: UInt32(headerData.count)))
+        try outputHandle.write(contentsOf: headerData)
 
         var chunkIndex = 0
         var completedBytes: Int64 = 0
-        let totalChunks = Int((archiveByteCount + Int64(vaultChunkSize) - 1) / Int64(vaultChunkSize))
         var chunkDone = false
         while !chunkDone {
             try autoreleasepool {
@@ -768,16 +698,7 @@ nonisolated struct VaultExportService: Sendable {
                 let nonceData = randomData(count: 12)
                 let nonce = try AES.GCM.Nonce(data: nonceData)
                 let aad = authenticatedData(for: header, chunkIndex: chunkIndex)
-                let sealed: AES.GCM.SealedBox
-                do {
-                    sealed = try AES.GCM.seal(chunk, using: exportKey, nonce: nonce, authenticating: aad)
-                } catch {
-                    #if DEBUG
-                    VaultTransferLog.mark("export.error", "stage=encryptSeal index=\(part.partIndex + 1) chunk=\(chunkIndex) \(debugErrorDetails(error))")
-                    #endif
-                    throw error
-                }
-
+                let sealed = try AES.GCM.seal(chunk, using: exportKey, nonce: nonce, authenticating: aad)
                 let record = VaultBackupChunkRecord(
                     chunkIndex: chunkIndex,
                     plaintextLength: chunk.count,
@@ -785,18 +706,7 @@ nonisolated struct VaultExportService: Sendable {
                     nonce: nonceData,
                     tag: sealed.tag
                 )
-                do {
-                    try writeChunkRecord(record, ciphertext: sealed.ciphertext, to: outputHandle)
-                } catch {
-                    #if DEBUG
-                    VaultTransferLog.mark("export.error", "stage=encryptWriteChunk index=\(part.partIndex + 1) chunk=\(chunkIndex) \(debugErrorDetails(error))")
-                    #endif
-                    throw error
-                }
-
-                #if DEBUG
-                VaultTransferLog.mark("export.encrypt.chunk", "index=\(chunkIndex + 1) total=\(totalChunks) plaintextBytes=\(chunk.count) ciphertextBytes=\(sealed.ciphertext.count)")
-                #endif
+                try writeChunkRecord(record, ciphertext: sealed.ciphertext, to: outputHandle)
 
                 completedBytes += Int64(chunk.count)
                 chunkIndex += 1
@@ -804,24 +714,9 @@ nonisolated struct VaultExportService: Sendable {
             }
         }
 
-        do {
-            try outputHandle.synchronize()
-        } catch {
-            #if DEBUG
-            VaultTransferLog.mark("export.error", "stage=encryptSync index=\(part.partIndex + 1) \(debugErrorDetails(error))")
-            #endif
-            throw error
-        }
-
-        let outputDescriptor = openedOutput.descriptor
-        if Darwin.fsync(outputDescriptor) != 0 {
+        try outputHandle.synchronize()
+        if Darwin.fsync(openedOutput.descriptor) != 0 {
             let code = errno
-            #if DEBUG
-            VaultTransferLog.mark(
-                "export.error",
-                "stage=encryptFsync index=\(part.partIndex + 1) errno=\(code) message=\(posixErrorMessage(code))"
-            )
-            #endif
             throw NSError(
                 domain: NSPOSIXErrorDomain,
                 code: Int(code),
@@ -829,39 +724,11 @@ nonisolated struct VaultExportService: Sendable {
             )
         }
 
-        let fdSizeBeforeClose = fileSize(forDescriptor: outputDescriptor)
-        let pathSizeBeforeClose = sourceFileSize(at: openedOutput.url)
-        #if DEBUG
-        VaultTransferLog.mark(
-            "export.encrypt.sync.done",
-            "index=\(part.partIndex + 1) fdBytes=\(fdSizeBeforeClose) pathBytes=\(pathSizeBeforeClose) identity=\(debugIdentityComparison(for: openedOutput))"
-        )
-        #endif
+        try outputHandle.close()
+        output = nil
 
-        do {
-            try outputHandle.close()
-            output = nil
-        } catch {
-            #if DEBUG
-            VaultTransferLog.mark("export.error", "stage=encryptCloseOutput index=\(part.partIndex + 1) \(debugErrorDetails(error))")
-            #endif
-            throw error
-        }
-
-        let partialSize = sourceFileSize(at: openedOutput.url)
-        #if DEBUG
-        VaultTransferLog.mark(
-            "export.encrypt.finish",
-            "index=\(part.partIndex + 1) chunks=\(chunkIndex) fdBytesBeforeClose=\(fdSizeBeforeClose) pathBytesBeforeClose=\(pathSizeBeforeClose) partialBytes=\(partialSize) identity=\(debugIdentityComparison(forURL: openedOutput.url, fdIdentity: openedOutput.identity))"
-        )
-        #endif
-        guard partialSize > 0 else {
-            #if DEBUG
-            VaultTransferLog.mark(
-                "export.error",
-                "stage=encryptFinish index=\(part.partIndex + 1) reason=missingOrEmptyPartial fdBytesBeforeClose=\(fdSizeBeforeClose) pathBytesBeforeClose=\(pathSizeBeforeClose) bytes=\(partialSize) identity=\(debugIdentityComparison(forURL: openedOutput.url, fdIdentity: openedOutput.identity))"
-            )
-            #endif
+        guard sourceFileSize(at: openedOutput.url) > 0 else {
+            try? fileManager.removeItem(at: openedOutput.url)
             throw VaultExportError.failedToCreateBackupFile
         }
         finishedSuccessfully = true
@@ -869,32 +736,15 @@ nonisolated struct VaultExportService: Sendable {
     }
 
     nonisolated private func finalizeVaultPart(partialURL: URL, finalURL: URL, partIndex: Int) throws {
-        let partialSize = sourceFileSize(at: partialURL)
-        #if DEBUG
-        VaultTransferLog.mark("export.part.partial.exists", "index=\(partIndex + 1) exists=\(hasFile(at: partialURL)) bytes=\(partialSize)")
-        #endif
-        guard partialSize > 0 else {
-            #if DEBUG
-            VaultTransferLog.mark("export.error", "stage=finalizePart index=\(partIndex + 1) reason=missingOrEmptyPartial")
-            #endif
+        guard sourceFileSize(at: partialURL) > 0 else {
             throw VaultExportError.failedToCreateBackupFile
         }
         try fileManager.createDirectory(at: finalURL.deletingLastPathComponent(), withIntermediateDirectories: true)
         if fileManager.fileExists(atPath: finalURL.path(percentEncoded: false)) {
             try fileManager.removeItem(at: finalURL)
         }
-        #if DEBUG
-        VaultTransferLog.mark("export.part.finalize.move", "index=\(partIndex + 1)")
-        #endif
         try fileManager.moveItem(at: partialURL, to: finalURL)
-        let finalSize = sourceFileSize(at: finalURL)
-        #if DEBUG
-        VaultTransferLog.mark("export.part.final.exists", "index=\(partIndex + 1) exists=\(hasFile(at: finalURL)) bytes=\(finalSize)")
-        #endif
-        guard finalSize > 0 else {
-            #if DEBUG
-            VaultTransferLog.mark("export.error", "stage=finalizePart index=\(partIndex + 1) reason=missingOrEmptyFinal")
-            #endif
+        guard sourceFileSize(at: finalURL) > 0 else {
             throw VaultExportError.failedToCreateBackupFile
         }
         #if DEBUG

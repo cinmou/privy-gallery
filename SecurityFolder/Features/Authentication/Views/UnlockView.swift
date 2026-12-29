@@ -422,29 +422,17 @@ struct UnlockView: View {
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
 
-                    if onboardingDraft.kind == .custom {
-                        AutoFocusSecureField(
-                            title: onboardingDraft.kind.prompt,
-                            text: $onboardingDraft.primaryValue,
-                            submitLabel: .next,
-                            shakeTrigger: errorShakeCount
-                        ) {
+                    PasscodeInputField(
+                        kind: onboardingDraft.kind,
+                        value: $onboardingDraft.primaryValue,
+                        placeholder: onboardingDraft.kind.prompt,
+                        submitLabel: .next,
+                        shakeTrigger: errorShakeCount,
+                        onSubmit: {
                             guard onboardingDraft.kind.isReadyForSubmission(onboardingDraft.primaryValue) else { return }
                             submitOnboardingPasscodeEntry()
                         }
-                        .padding(.horizontal)
-                    } else {
-                        NativeNumericPasscodeField(
-                            title: "",
-                            prompt: "",
-                            value: $onboardingDraft.primaryValue,
-                            expectedLength: onboardingDraft.kind.expectedLength,
-                            autoFocus: true,
-                            shakeTrigger: errorShakeCount,
-                            onCompleted: nil
-                        )
-                        .padding(.vertical, 8)
-                    }
+                    )
                     
                     Text(String(localized: "步骤 4 / 7"))
                         .font(.footnote.weight(.medium))
@@ -504,28 +492,16 @@ struct UnlockView: View {
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
                     
-                    if onboardingDraft.kind == .custom {
-                        AutoFocusSecureField(
-                            title: onboardingDraft.kind.confirmationPrompt,
-                            text: $onboardingDraft.confirmationValue,
-                            shakeTrigger: errorShakeCount
-                        ) {
+                    PasscodeInputField(
+                        kind: onboardingDraft.kind,
+                        value: $onboardingDraft.confirmationValue,
+                        placeholder: onboardingDraft.kind.confirmationPrompt,
+                        shakeTrigger: errorShakeCount,
+                        onSubmit: {
                             guard onboardingDraft.kind.isReadyForSubmission(onboardingDraft.confirmationValue) else { return }
                             submitOnboardingPasscodeConfirmation()
                         }
-                        .padding(.horizontal)
-                    } else {
-                        NativeNumericPasscodeField(
-                            title: "",
-                            prompt: "",
-                            value: $onboardingDraft.confirmationValue,
-                            expectedLength: onboardingDraft.kind.expectedLength,
-                            autoFocus: true,
-                            shakeTrigger: errorShakeCount,
-                            onCompleted: nil
-                        )
-                        .padding(.vertical, 8)
-                    }
+                    )
                     
                     Text(String(localized: "步骤 5 / 7"))
                         .font(.footnote.weight(.medium))

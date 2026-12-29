@@ -59,9 +59,6 @@ private final class MediaThumbnailLoader: ObservableObject {
         cancel()
 
         if let cached = MediaThumbnailService.shared.cachedThumbnail(for: item, size: targetSize) {
-            #if DEBUG
-            MediaPerformanceLog.recordThumbnailMemoryHit()
-            #endif
             image = cached
             return
         }
@@ -135,19 +132,12 @@ final class VisibleThumbnailRequestCoordinator {
     func setSuspended(_ suspended: Bool, reason: String) {
         guard thumbnailLoadingSuspended != suspended else { return }
         thumbnailLoadingSuspended = suspended
-        #if DEBUG
-        MediaPerformanceLog.mark("thumbnail.loading.suspended", "value=\(suspended) reason=\(reason) pending=\(pendingRequests.count) completions=\(pendingCompletions.count)")
-        #endif
         if suspended {
-            let cancelledCount = pendingRequests.count + activeTasks.count
             pendingRequests.removeAll()
             pendingCompletions.removeAll()
             activeRequestIDs.removeAll()
             activeTasks.values.forEach { $0.cancel() }
             activeTasks.removeAll()
-            #if DEBUG
-            MediaPerformanceLog.mark("thumbnail.request.cancelled", "reason=\(reason) count=\(cancelledCount)")
-            #endif
             return
         }
         scheduleRequestPump()
@@ -161,9 +151,6 @@ final class VisibleThumbnailRequestCoordinator {
     ) -> UUID {
         let requestID = UUID()
         if thumbnailLoadingSuspended {
-            #if DEBUG
-            MediaPerformanceLog.mark("thumbnail.request.skipped", "reason=scrolling item=\(MediaPerformanceLog.idHash(item.id))")
-            #endif
             return requestID
         }
         let request = Request(id: requestID, item: item, size: size, completion: completion)
@@ -190,21 +177,13 @@ final class VisibleThumbnailRequestCoordinator {
 
     private func pumpRequests() {
         requestPumpScheduled = false
-        guard !thumbnailLoadingSuspended else {
-            #if DEBUG
-            MediaPerformanceLog.mark("thumbnail.request.pump.paused", "reason=scrolling pending=\(pendingRequests.count)")
-            #endif
-            return
-        }
+        guard !thumbnailLoadingSuspended else { return }
         guard !pendingRequests.isEmpty else { return }
         let batch = Array(pendingRequests.prefix(requestBatchSize))
         pendingRequests.removeFirst(min(requestBatchSize, pendingRequests.count))
 
         for request in batch {
             activeRequestIDs.insert(request.id)
-            #if DEBUG
-            MediaPerformanceLog.recordThumbnailRequest(priority: .userInitiated, visible: true)
-            #endif
             let task = Task(priority: .userInitiated) { [weak self] in
                 guard !Task.isCancelled else { return }
                 let image = await MediaThumbnailService.shared.thumbnail(for: request.item, size: request.size, priority: .userInitiated)
@@ -230,12 +209,7 @@ final class VisibleThumbnailRequestCoordinator {
                 completion: request.completion
             )
         )
-        if thumbnailLoadingSuspended {
-            #if DEBUG
-            MediaPerformanceLog.mark("thumbnail.uiUpdate.deferred", "reason=scrolling pending=\(pendingCompletions.count)")
-            #endif
-            return
-        }
+        if thumbnailLoadingSuspended { return }
         scheduleCompletionPump()
     }
 
@@ -249,19 +223,10 @@ final class VisibleThumbnailRequestCoordinator {
 
     private func pumpCompletions() {
         completionPumpScheduled = false
-        guard !thumbnailLoadingSuspended else {
-            #if DEBUG
-            MediaPerformanceLog.mark("thumbnail.uiUpdate.deferred", "reason=scrolling pending=\(pendingCompletions.count)")
-            #endif
-            return
-        }
+        guard !thumbnailLoadingSuspended else { return }
         guard !pendingCompletions.isEmpty else { return }
         let batch = Array(pendingCompletions.prefix(completionBatchSize))
         pendingCompletions.removeFirst(min(completionBatchSize, pendingCompletions.count))
-
-        #if DEBUG
-        MediaPerformanceLog.mark("thumbnail.uiUpdate.flush", "count=\(batch.count) remaining=\(pendingCompletions.count)")
-        #endif
 
         for completion in batch {
             completion.completion(completion.requestID, completion.itemID, completion.image)

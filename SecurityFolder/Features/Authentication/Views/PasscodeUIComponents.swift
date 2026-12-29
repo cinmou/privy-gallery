@@ -424,6 +424,44 @@ struct AutoFocusSecureField: View {
     }
 }
 
+/// Renders either `AutoFocusSecureField` (custom) or `NativeNumericPasscodeField` (4/6-digit)
+/// for passcode entry across onboarding, password change, second space, and coercion setup.
+struct PasscodeInputField: View {
+    let kind: AppPasscodeKind
+    @Binding var value: String
+    var placeholder: String = String(localized: "密码")
+    var autoFocus: Bool = true
+    var submitLabel: SubmitLabel = .done
+    var shakeTrigger: Int = 0
+    var onSubmit: (() -> Void)? = nil
+    var onNumericCompleted: (() -> Void)? = nil
+
+    var body: some View {
+        if kind == .custom {
+            AutoFocusSecureField(
+                title: placeholder,
+                text: $value,
+                autoFocus: autoFocus,
+                submitLabel: submitLabel,
+                shakeTrigger: shakeTrigger,
+                onSubmit: onSubmit
+            )
+            .padding(.horizontal)
+        } else {
+            NativeNumericPasscodeField(
+                title: "",
+                prompt: "",
+                value: $value,
+                expectedLength: kind.expectedLength,
+                autoFocus: autoFocus,
+                shakeTrigger: shakeTrigger,
+                onCompleted: onNumericCompleted
+            )
+            .padding(.vertical, 8)
+        }
+    }
+}
+
 private struct PasscodeShakeEffect: GeometryEffect {
     var travelDistance: CGFloat = 10
     var shakesPerUnit: CGFloat = 3

@@ -3,6 +3,14 @@ import UIKit
 
 private let albumCoverCornerRadius: CGFloat = 8
 
+private var albumCardBackground: Color {
+    #if targetEnvironment(macCatalyst)
+    Color(uiColor: .secondarySystemBackground)
+    #else
+    Color(.secondarySystemGroupedBackground)
+    #endif
+}
+
 struct AlbumCellView: View {
     let album: AlbumCellModel
     var accentSelection = false
@@ -61,7 +69,7 @@ struct AlbumCellView: View {
     private var albumCover: some View {
         ZStack {
             RoundedRectangle(cornerRadius: albumCoverCornerRadius, style: .continuous)
-                .fill(usesSidebarStyle ? Color.clear : platformCardBackground)
+                .fill(usesSidebarStyle ? Color.clear : albumCardBackground)
             if let coverImageRelativePath = album.coverImageRelativePath {
                 AlbumCoverImageView(relativePath: coverImageRelativePath, space: album.space)
             } else if let coverItem = album.coverItem {
@@ -78,14 +86,6 @@ struct AlbumCellView: View {
         .clipShape(RoundedRectangle(cornerRadius: albumCoverCornerRadius, style: .continuous))
         .contentShape(RoundedRectangle(cornerRadius: albumCoverCornerRadius, style: .continuous))
     }
-
-    private var platformCardBackground: Color {
-        #if targetEnvironment(macCatalyst)
-        Color(uiColor: .secondarySystemBackground)
-        #else
-        Color(.secondarySystemGroupedBackground)
-        #endif
-    }
 }
 
 private struct AlbumCoverThumbnailView: View {
@@ -100,7 +100,7 @@ private struct AlbumCoverThumbnailView: View {
                     .resizable()
                     .scaledToFill()
             } else {
-                platformCardBackground
+                albumCardBackground
                     .overlay {
                         Image(systemName: item.mediaKind.symbolName)
                             .font(.title2)
@@ -113,14 +113,6 @@ private struct AlbumCoverThumbnailView: View {
         .task(id: item.id) {
             await loadCoverThumbnail(for: item)
         }
-    }
-
-    private var platformCardBackground: Color {
-        #if targetEnvironment(macCatalyst)
-        Color(uiColor: .secondarySystemBackground)
-        #else
-        Color(.secondarySystemGroupedBackground)
-        #endif
     }
 
     private func loadCoverThumbnail(for item: VaultItem) async {
@@ -162,7 +154,7 @@ private struct AlbumCoverImageView: View {
                     .resizable()
                     .scaledToFill()
             } else {
-                platformCardBackground
+                albumCardBackground
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -174,13 +166,5 @@ private struct AlbumCoverImageView: View {
             guard !Task.isCancelled else { return }
             image = loadedImage
         }
-    }
-
-    private var platformCardBackground: Color {
-        #if targetEnvironment(macCatalyst)
-        Color(uiColor: .secondarySystemBackground)
-        #else
-        Color(.secondarySystemGroupedBackground)
-        #endif
     }
 }

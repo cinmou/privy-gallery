@@ -232,6 +232,19 @@ nonisolated final class VaultBackupFileStore: @unchecked Sendable {
         try deleteBackupFileURLs(files.map(\.url))
     }
 
+    func validBackupFileURLs(for files: [StoredVaultBackupFile]) throws -> [URL] {
+        let directoryURL = try backupFilesDirectory()
+        return files.compactMap { file -> URL? in
+            guard hasFile(at: file.url),
+                  sourceFileSize(at: file.url) > 0,
+                  isInsideBackupDirectory(file.url, backupDirectory: directoryURL),
+                  file.url.pathExtension.lowercased() == "vault" else {
+                return nil
+            }
+            return file.url
+        }
+    }
+
     func deleteBackupFileURLs(_ urls: [URL]) throws {
         let backupDirectory = try backupFilesDirectory().standardizedFileURL
         #if DEBUG

@@ -34,7 +34,7 @@ struct LibraryTabView: View {
                 viewModel.importSharedPendingItemsIfNeeded()
             }
             .onReceive(NotificationCenter.default.publisher(for: .vaultDidRefreshAfterImport)) { notification in
-                guard let importedSpaceRawValue = notification.userInfo?["spaceRawValue"] as? String,
+                guard let importedSpaceRawValue = notification.userInfo?[AppNotificationUserInfoKey.spaceRawValue] as? String,
                       importedSpaceRawValue == viewModel.space.rawValue else {
                     return
                 }

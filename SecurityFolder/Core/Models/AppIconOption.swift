@@ -42,82 +42,12 @@ enum AppIconOption: String, CaseIterable, Identifiable, Sendable {
 
     /// 传给 `UIApplication.shared.setAlternateIconName(_:)` 的图标名；默认图标为 `nil`。
     var alternateIconName: String? {
-        switch self {
-        case .gallery:
-            nil
-        case .obsidianGold:
-            "ObsidianGold"
-        case .emeraldVault:
-            "EmeraldVault"
-        case .berryPink:
-            "BerryPink"
-        case .tangerinePop:
-            "TangerinePop"
-        case .sunnyYellow:
-            "SunnyYellow"
-        case .mintPop:
-            "MintPop"
-        case .electricBlue:
-            "ElectricBlue"
-        case .grapePop:
-            "GrapePop"
-        case .monoInk:
-            "MonoInk"
-        case .nordicSlate:
-            "NordicSlate"
-        case .prismLight:
-            "PrismLight"
-        case .amethystGray:
-            "AmethystGray"
-        case .titaniumSafe:
-            "TitaniumSafe"
-        case .obsidianLock:
-            "ObsidianLock"
-        case .cyberCipher:
-            "CyberCipher"
-        case .safeGallery:
-            "SafeGallery"
-        }
+        self == .gallery ? nil : rawValue
     }
 
     /// 预览图资源名（对应 `Assets.xcassets/AppIconPreviews/` 下的 imageset）。
     var previewAssetName: String {
-        switch self {
-        case .gallery:
-            "AppIconPreview_Gallery"
-        case .obsidianGold:
-            "AppIconPreview_ObsidianGold"
-        case .emeraldVault:
-            "AppIconPreview_EmeraldVault"
-        case .berryPink:
-            "AppIconPreview_BerryPink"
-        case .tangerinePop:
-            "AppIconPreview_TangerinePop"
-        case .sunnyYellow:
-            "AppIconPreview_SunnyYellow"
-        case .mintPop:
-            "AppIconPreview_MintPop"
-        case .electricBlue:
-            "AppIconPreview_ElectricBlue"
-        case .grapePop:
-            "AppIconPreview_GrapePop"
-        case .monoInk:
-            "AppIconPreview_MonoInk"
-        case .nordicSlate:
-            "AppIconPreview_NordicSlate"
-        case .prismLight:
-            "AppIconPreview_PrismLight"
-        case .amethystGray:
-            "AppIconPreview_AmethystGray"
-        case .titaniumSafe:
-            "AppIconPreview_TitaniumSafe"
-        case .obsidianLock:
-            "AppIconPreview_ObsidianLock"
-        case .cyberCipher:
-            "AppIconPreview_CyberCipher"
-        case .safeGallery:
-            "AppIconPreview_SafeGallery"
-        }
+        "AppIconPreview_\(rawValue)"
     }
 
     /// 预览图资源缺失时的 SF Symbol 兜底图标。

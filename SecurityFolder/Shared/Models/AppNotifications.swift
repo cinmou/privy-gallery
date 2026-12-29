@@ -6,3 +6,7 @@ extension Notification.Name {
     static let settingsShouldResetToRoot = Notification.Name("settingsShouldResetToRoot")
     static let vaultAutoLockSuspensionDidChange = Notification.Name("vaultAutoLockSuspensionDidChange")
 }
+
+enum AppNotificationUserInfoKey {
+    static let spaceRawValue = "spaceRawValue"
+}

@@ -1,4 +1,3 @@
-import Darwin
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -69,17 +68,7 @@ struct StoredVaultBackupFilesView: View {
                 VStack(spacing: 0) {
                     Divider()
                     HStack {
-                        Button(exportActionTitle) {
-                            exportSelectedFiles()
-                        }
-                        .disabled(selectedFiles.isEmpty)
-
-                        Spacer()
-
-                        Button(String(localized: "删除"), role: .destructive) {
-                            requestDelete(selectedFiles)
-                        }
-                        .disabled(selectedFiles.isEmpty)
+                        selectionBottomActions
                     }
                     .padding(.horizontal, 16)
                     .padding(.vertical, 10)
@@ -126,17 +115,7 @@ struct StoredVaultBackupFilesView: View {
             #if !targetEnvironment(macCatalyst)
             if isSelecting {
                 ToolbarItemGroup(placement: .bottomBar) {
-                    Button(exportActionTitle) {
-                        exportSelectedFiles()
-                    }
-                    .disabled(selectedFiles.isEmpty)
-
-                    Spacer()
-
-                    Button(String(localized: "删除"), role: .destructive) {
-                        requestDelete(selectedFiles)
-                    }
-                    .disabled(selectedFiles.isEmpty)
+                    selectionBottomActions
                 }
             }
             #endif
@@ -224,6 +203,21 @@ struct StoredVaultBackupFilesView: View {
         }
     }
 
+    @ViewBuilder
+    private var selectionBottomActions: some View {
+        Button(exportActionTitle) {
+            exportSelectedFiles()
+        }
+        .disabled(selectedFiles.isEmpty)
+
+        Spacer()
+
+        Button(String(localized: "删除"), role: .destructive) {
+            requestDelete(selectedFiles)
+        }
+        .disabled(selectedFiles.isEmpty)
+    }
+
     private var exportActionTitle: String {
         #if targetEnvironment(macCatalyst)
         String(localized: "保存")
@@ -304,120 +298,48 @@ struct StoredVaultBackupFilesView: View {
 
     private func exportFiles(_ files: [StoredVaultBackupFile], action: String) {
         guard !files.isEmpty else { return }
-        #if DEBUG
-        VaultBackupFilesDebugLog.mark("\(action).begin", "fileCount=\(files.count)")
-        #endif
         do {
-            let directoryURL = try store.backupFilesDirectory()
-            let validURLs = files.compactMap { file -> URL? in
-                let exists = fileExists(at: file.url)
-                let bytes = fileSize(at: file.url)
-                let inside = file.url.standardizedFileURL.path.hasPrefix(directoryURL.standardizedFileURL.path + "/")
-                #if DEBUG
-                VaultBackupFilesDebugLog.mark(
-                    "\(action).file",
-                    "name=\(file.fileName) ext=\(file.url.pathExtension) exists=\(exists) bytes=\(bytes) insideBackupFiles=\(inside)"
-                )
-                #endif
-                return exists && bytes > 0 && inside && file.url.pathExtension.lowercased() == "vault" ? file.url : nil
-            }
+            let validURLs = try store.validBackupFileURLs(for: files)
             guard !validURLs.isEmpty else {
-                #if DEBUG
-                VaultBackupFilesDebugLog.mark("\(action).error", "reason=noValidFiles")
-                #endif
                 errorMessage = String(localized: "操作失败")
                 return
             }
-            #if DEBUG
-            VaultBackupFilesDebugLog.mark("\(action).share.requested", "fileCount=\(validURLs.count)")
-            #endif
             #if targetEnvironment(macCatalyst)
             exportDocuments = try validURLs.map { try BackupFileExport(url: $0) }
             #endif
             sharePayload = SharePayload(urls: validURLs)
         } catch {
-            #if DEBUG
-            VaultBackupFilesDebugLog.mark("\(action).error", VaultBackupFilesDebugLog.errorDetails(error))
-            #endif
             errorMessage = error.localizedDescription
         }
     }
 
     private func requestDelete(_ files: [StoredVaultBackupFile]) {
-        #if DEBUG
-        VaultBackupFilesDebugLog.mark("delete.request", "fileCount=\(files.count)")
-        files.forEach { file in
-            VaultBackupFilesDebugLog.mark(
-                "delete.request.file",
-                "name=\(file.fileName) ext=\(file.url.pathExtension) exists=\(fileExists(at: file.url)) bytes=\(fileSize(at: file.url))"
-            )
-        }
-        #endif
         pendingDeleteFiles = files
         showingDeleteConfirmation = !files.isEmpty
-        #if DEBUG
-        VaultBackupFilesDebugLog.mark("delete.confirmation.present", "fileCount=\(pendingDeleteFiles.count)")
-        #endif
     }
 
     private func deletePendingFiles() {
         do {
             let deletedIDs = Set(pendingDeleteFiles.map(\.id))
-            #if DEBUG
-            VaultBackupFilesDebugLog.mark("delete.perform.begin", "fileCount=\(pendingDeleteFiles.count)")
-            #endif
             try store.deleteBackupFiles(pendingDeleteFiles)
-            #if DEBUG
-            pendingDeleteFiles.forEach { file in
-                VaultBackupFilesDebugLog.mark(
-                    "delete.perform.after",
-                    "name=\(file.fileName) exists=\(fileExists(at: file.url)) bytes=\(fileSize(at: file.url))"
-                )
-            }
-            VaultBackupFilesDebugLog.mark("delete.perform.finish", "fileCount=\(pendingDeleteFiles.count)")
-            #endif
             pendingDeleteFiles.removeAll()
             selectedFileIDs.subtract(deletedIDs)
             reloadFiles()
         } catch {
-            #if DEBUG
-            VaultBackupFilesDebugLog.mark("delete.perform.error", VaultBackupFilesDebugLog.errorDetails(error))
-            #endif
             errorMessage = error.localizedDescription
         }
     }
 
     private func reloadFiles() {
         do {
-            #if DEBUG
-            VaultBackupFilesDebugLog.mark("view.reload.begin")
-            #endif
             files = try store.listBackupFiles()
-            #if DEBUG
-            VaultBackupFilesDebugLog.mark("view.reload.finish", "fileCount=\(files.count)")
-            #endif
             selectedFileIDs = selectedFileIDs.intersection(Set(files.map(\.id)))
             if files.isEmpty {
                 isSelecting = false
             }
         } catch {
-            #if DEBUG
-            VaultBackupFilesDebugLog.mark("view.reload.error", VaultBackupFilesDebugLog.errorDetails(error))
-            #endif
             errorMessage = error.localizedDescription
         }
-    }
-
-    private func fileExists(at url: URL) -> Bool {
-        fileSize(at: url) >= 0
-    }
-
-    private func fileSize(at url: URL) -> Int64 {
-        var fileStat = stat()
-        guard url.path.withCString({ Darwin.lstat($0, &fileStat) }) == 0 else {
-            return -1
-        }
-        return Int64(fileStat.st_size)
     }
 }
 
