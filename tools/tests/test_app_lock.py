@@ -36,6 +36,7 @@ import LocalAuthentication
     static var configuredSpaces: Set<VaultSpaceKind> = [.spaceA, .spaceB]
     static var nextDeleteResult: SpaceDeletionResult = .deletedRemainingSpace
     static var cameraDisguiseDisabledCalls = 0
+    static var lockoutRemaining: TimeInterval? = nil
     static func complete(_ index: Int, _ result: BiometricKeyResult) { pending[index].resume(returning: result) }
 }
 enum AppTab { case media }
@@ -47,7 +48,7 @@ enum SpaceDeletionResult: Equatable { case deletedRemainingSpace; case resetToOn
     var biometricCapability: (available: Bool, biometryType: LABiometryType) { (true, .faceID) }
     var biometricHardwareAvailable: Bool { true }
     var biometricUnlockEnabled: Bool { true }
-    func unlockLockoutRemaining() -> TimeInterval? { nil }
+    func unlockLockoutRemaining() -> TimeInterval? { TestDriver.lockoutRemaining }
     func isPasscodeConfigured(for space: VaultSpaceKind) -> Bool { TestDriver.configuredSpaces.contains(space) }
     func configuredPasscodeKind(for space: VaultSpaceKind) -> AppPasscodeKind? { .fourDigits }
     func configuredCoercionPasscodeKind(for space: VaultSpaceKind) -> AppPasscodeKind? { nil }
@@ -563,6 +564,17 @@ import Foundation
         _ = await innerBioTask.value
         precondition(duoSession.activeSpace == .spaceB)
 
+        // Active passcode lockout must block both automatic and manual biometric unlock.
+        duoSession.handleDidEnterBackground()
+        TestDriver.lockoutRemaining = 60
+        duoSession.handleScenePhaseChange(isActive: true)
+        precondition(duoSession.isUnlockLockedOut && !duoSession.canAutomaticallyAttemptBiometricUnlock, "Passcode lockout must block automatic biometric retry")
+        let pendingBeforeLockout = TestDriver.pending.count
+        let blockedAuto = await duoSession.unlockPrimaryWithBiometrics(isAutomaticAttempt: true)
+        let blockedManual = await duoSession.unlockPrimaryWithBiometrics(isAutomaticAttempt: false)
+        precondition(blockedAuto == nil && blockedManual == nil && TestDriver.pending.count == pendingBeforeLockout, "Passcode lockout must prevent starting any biometric prompt")
+        TestDriver.lockoutRemaining = nil
+
         print("App lock lifecycle and delayed authentication regressions passed")
     }
 }
@@ -658,9 +670,10 @@ final class VaultFileStorageService {
 
 space_deletion_checks = r'''
 import Foundation
+import LocalAuthentication
 
 @main struct SpaceDeletionChecks {
-    static func main() {
+    static func main() async {
         let fm = FileManager.default
         let crypto = VaultCryptoService.shared
         let storage = VaultFileStorageService.shared
@@ -880,6 +893,22 @@ import Foundation
         precondition(!WidgetFacadeStore.isProUnlocked(defaults: sharedDefaults), "Fresh install reconcile must reset widget Pro unlock flag")
         precondition(SharedImportStore.shared.appState.currentTierRawValue == 0, "Fresh install reconcile must reset SharedImportStore tier to 0")
         precondition(freshInstallDefaults.bool(forKey: AppSettingsKey.installMarker), "Fresh install reconcile must set installMarker")
+
+        // Verify passcode lockout also blocks AppLockService.biometricKey directly.
+        guard case .success = lockService.configureInitialPasscode("1357", kind: .fourDigits, for: .spaceA) else {
+            fatalError("Failed to configure Space A for lockout check")
+        }
+        lockService.setBiometricUnlockEnabled(true)
+        crypto.lock()
+        for _ in 0..<5 {
+            _ = lockService.validate(passcode: "0000")
+        }
+        precondition(lockService.unlockLockoutRemaining() != nil, "5 wrong passcodes must trigger lockout")
+        let lockedOutBio = await lockService.biometricKey(context: LAContext())
+        guard case .failure = lockedOutBio else {
+            fatalError("Active passcode lockout must reject biometricKey")
+        }
+        lockService.wipeAllSecurityStateForTesting()
 
         print("Space deletion, single-space reset, and zero-reencryption promotion regressions passed")
     }

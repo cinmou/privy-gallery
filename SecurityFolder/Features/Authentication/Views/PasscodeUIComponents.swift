@@ -45,6 +45,7 @@ struct NativeNumericPasscodeField: View {
     @Binding var value: String
     let expectedLength: Int
     var autoFocus: Bool = true
+    var focusTrigger: Int = 0
     var shakeTrigger: Int = 0
     var onCompleted: (() -> Void)? = nil
 
@@ -119,6 +120,9 @@ struct NativeNumericPasscodeField: View {
             if shouldFocus {
                 requestFocusIfAllowed()
             }
+        }
+        .onChange(of: focusTrigger) { _, _ in
+            requestFocusIfAllowed()
         }
         .onChange(of: isEnabled) { _, enabled in
             if enabled && autoFocus {
@@ -267,6 +271,11 @@ private struct HiddenNumericTextField: UIViewRepresentable {
 private final class HiddenKeyboardTextField: UITextField {
     private var pendingFocus = false
     private var pendingFocusGeneration = 0
+    private var sceneActivationObserver: NSObjectProtocol?
+
+    deinit {
+        removeSceneActivationObserver()
+    }
 
     override var intrinsicContentSize: CGSize {
         .zero
@@ -279,32 +288,65 @@ private final class HiddenKeyboardTextField: UITextField {
     override func didMoveToWindow() {
         super.didMoveToWindow()
         if window != nil, pendingFocus {
-            attemptFocusIfPending(generation: pendingFocusGeneration, remainingRetries: 6)
+            attemptFocusIfPending(generation: pendingFocusGeneration, remainingRetries: 8)
         }
     }
 
     func requestFocus() {
+        removeSceneActivationObserver()
         pendingFocus = true
         pendingFocusGeneration += 1
         let generation = pendingFocusGeneration
         DispatchQueue.main.async { [weak self] in
-            self?.attemptFocusIfPending(generation: generation, remainingRetries: 6)
+            self?.attemptFocusIfPending(generation: generation, remainingRetries: 8)
         }
     }
 
     func cancelPendingFocus() {
         pendingFocus = false
         pendingFocusGeneration += 1
+        removeSceneActivationObserver()
+    }
+
+    private func removeSceneActivationObserver() {
+        if let sceneActivationObserver {
+            NotificationCenter.default.removeObserver(sceneActivationObserver)
+            self.sceneActivationObserver = nil
+        }
+    }
+
+    private func waitForSceneActivation(_ scene: UIWindowScene, generation: Int, remainingRetries: Int) {
+        removeSceneActivationObserver()
+        sceneActivationObserver = NotificationCenter.default.addObserver(
+            forName: UIScene.didActivateNotification,
+            object: scene,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.removeSceneActivationObserver()
+                DispatchQueue.main.async { [weak self] in
+                    self?.attemptFocusIfPending(generation: generation, remainingRetries: remainingRetries)
+                }
+            }
+        }
     }
 
     private func attemptFocusIfPending(generation: Int, remainingRetries: Int) {
         guard pendingFocus, generation == pendingFocusGeneration else { return }
         guard isEnabled else {
             pendingFocus = false
+            removeSceneActivationObserver()
             return
         }
         guard let window else {
             // Defer until didMoveToWindow() once UIKit attaches this field.
+            return
+        }
+        // System biometric prompts deactivate the scene while dismissing; wait until the scene is
+        // foreground-active so becomeFirstResponder() actually presents the keyboard.
+        if let scene = window.windowScene, scene.activationState != .foregroundActive {
+            waitForSceneActivation(scene, generation: generation, remainingRetries: remainingRetries)
             return
         }
         if isFirstResponder {
@@ -361,17 +403,20 @@ private final class HiddenKeyboardTextField: UITextField {
 
 struct AutoFocusSecureField: View {
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.scenePhase) private var scenePhase
 
     let title: String
     @Binding var text: String
     var textContentType: UITextContentType? = nil
     var autoFocus: Bool = true
+    var focusTrigger: Int = 0
     var submitLabel: SubmitLabel = .done
     var shakeTrigger: Int = 0
     var onSubmit: (() -> Void)? = nil
 
     @FocusState private var isFocused: Bool
     @State private var focusTask: Task<Void, Never>?
+    @State private var pendingFocusOnActive = false
 
     var body: some View {
         SecureField(title, text: $text)
@@ -392,9 +437,20 @@ struct AutoFocusSecureField: View {
             .onDisappear {
                 focusTask?.cancel()
                 focusTask = nil
+                pendingFocusOnActive = false
             }
             .onChange(of: autoFocus) { _, shouldFocus in
                 if shouldFocus {
+                    requestFocusIfAllowed()
+                } else {
+                    pendingFocusOnActive = false
+                }
+            }
+            .onChange(of: focusTrigger) { _, _ in
+                requestFocusIfAllowed()
+            }
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active, pendingFocusOnActive {
                     requestFocusIfAllowed()
                 }
             }
@@ -402,6 +458,7 @@ struct AutoFocusSecureField: View {
                 if !enabled {
                     focusTask?.cancel()
                     focusTask = nil
+                    pendingFocusOnActive = false
                     isFocused = false
                 } else if autoFocus {
                     requestFocusIfAllowed()
@@ -411,13 +468,21 @@ struct AutoFocusSecureField: View {
 
     private func requestFocusIfAllowed() {
         focusTask?.cancel()
-        guard autoFocus, isEnabled else { return }
+        guard autoFocus, isEnabled else {
+            pendingFocusOnActive = false
+            return
+        }
+        guard scenePhase == .active else {
+            pendingFocusOnActive = true
+            return
+        }
+        pendingFocusOnActive = false
         focusTask = Task { @MainActor in
             await Task.yield()
-            for attempt in 0..<5 {
-                guard !Task.isCancelled, autoFocus, isEnabled else { return }
+            for attempt in 0..<8 {
+                guard !Task.isCancelled, autoFocus, isEnabled, scenePhase == .active else { return }
                 isFocused = true
-                if isFocused || attempt == 4 { return }
+                if isFocused || attempt == 7 { return }
                 try? await Task.sleep(nanoseconds: 100_000_000)
             }
         }

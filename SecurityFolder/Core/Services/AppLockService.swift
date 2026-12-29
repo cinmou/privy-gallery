@@ -74,6 +74,10 @@ struct AppLockService {
             return .failure(message: String(localized: "生物识别已在设置中关闭。"))
         }
 
+        if let remaining = unlockLockoutRemaining() {
+            return .failure(message: lockoutMessage(remaining: remaining))
+        }
+
         do {
             let biometricSettings = BiometricUnlockSettings.load(from: defaults)
             let resolvedDefault = biometricSettings.resolvedSpace(

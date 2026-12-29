@@ -96,7 +96,11 @@ final class AppSessionViewModel: ObservableObject {
     }
 
     var canAutomaticallyAttemptBiometricUnlock: Bool {
-        shouldAutomaticallyAttemptBiometricUnlock && !isAuthenticating
+        shouldAutomaticallyAttemptBiometricUnlock && !isAuthenticating && !isUnlockLockedOut
+    }
+
+    var isUnlockLockedOut: Bool {
+        unlockLockoutRemaining != nil
     }
 
     var requiresPasscodeAfterBiometricFailures: Bool {
@@ -195,6 +199,7 @@ final class AppSessionViewModel: ObservableObject {
 
     func unlockPrimaryWithBiometrics(isAutomaticAttempt: Bool) async -> UnlockAttemptResult? {
         guard !isUnlocked, isSceneActive, !hasEnteredBackground, !isAuthenticating,
+              !isUnlockLockedOut,
               !requiresPasscodeAfterBiometricFailures,
               !isAutomaticAttempt || shouldAutomaticallyAttemptBiometricUnlock else { return nil }
         let id = UUID()

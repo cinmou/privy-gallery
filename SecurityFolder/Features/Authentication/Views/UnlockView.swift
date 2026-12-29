@@ -35,6 +35,7 @@ struct UnlockView: View {
     @State private var lockoutRemaining: TimeInterval?
     @State private var lockoutRefreshID = UUID()
     @State private var errorShakeCount = 0
+    @State private var passcodeFocusTrigger = 0
 
     private enum NavigationDirection {
         case forward
@@ -69,6 +70,8 @@ struct UnlockView: View {
             .task(id: automaticBiometricAttemptTrigger) {
                 guard viewModel.stage == .locked,
                       session.isSceneActive,
+                      lockoutRemaining == nil,
+                      !session.isUnlockLockedOut,
                       session.canUseBiometrics,
                       session.isBiometricUnlockEnabled,
                       session.canAutomaticallyAttemptBiometricUnlock,
@@ -83,6 +86,8 @@ struct UnlockView: View {
                 guard !Task.isCancelled,
                       viewModel.stage == .locked,
                       session.isSceneActive,
+                      lockoutRemaining == nil,
+                      !session.isUnlockLockedOut,
                       unlockInput.isEmpty,
                       session.canUseBiometrics,
                       session.isBiometricUnlockEnabled,
@@ -131,6 +136,16 @@ struct UnlockView: View {
             .onChange(of: viewModel.errorMessage) { _, newValue in
                 if newValue != nil {
                     UINotificationFeedbackGenerator().notificationOccurred(.error)
+                }
+            }
+            .onChange(of: session.isAuthenticating) { wasAuthenticating, isAuthenticating in
+                if wasAuthenticating,
+                   !isAuthenticating,
+                   !session.isUnlocked,
+                   viewModel.stage == .locked,
+                   lockoutRemaining == nil,
+                   !session.isUnlockLockedOut {
+                    passcodeFocusTrigger += 1
                 }
             }
         }
@@ -699,6 +714,7 @@ struct UnlockView: View {
             lockoutMessage: lockoutMessage,
             expectedLength: unlockKind.expectedLength,
             errorShakeCount: errorShakeCount,
+            passcodeFocusTrigger: passcodeFocusTrigger,
             onBiometricUnlock: { viewModel.unlockWithBiometrics(using: session) },
             onUnlock: submitUnlock
         )
@@ -778,8 +794,10 @@ struct UnlockView: View {
             onboardingDraft.reset(kind: .fourDigits)
             viewModel.errorMessage = nil
             hasAcceptedPrivacyPolicy = false
+            lockoutRemaining = nil
         } else {
             viewModel.errorMessage = session.consumePendingUnlockMessage()
+            lockoutRemaining = session.unlockLockoutRemaining
         }
         lockoutRefreshID = UUID()
     }
@@ -864,6 +882,8 @@ struct UnlockView: View {
     }
 
     private var willAutoAttemptBiometrics: Bool {
+        lockoutRemaining == nil &&
+        !session.isUnlockLockedOut &&
         session.canUseBiometrics &&
         session.isBiometricUnlockEnabled &&
         session.canAutomaticallyAttemptBiometricUnlock &&
@@ -877,6 +897,7 @@ struct UnlockView: View {
         [
             String(describing: viewModel.stage),
             session.isSceneActive ? "active" : "inactive",
+            (lockoutRemaining != nil || session.isUnlockLockedOut) ? "lockedOut" : "ready",
             session.canAutomaticallyAttemptBiometricUnlock ? "auto" : "manual",
             session.requiresPasscodeAfterBiometricFailures ? "passcodeOnly" : "biometricOK",
             unlockInput.isEmpty ? "idle" : "typing",
@@ -930,6 +951,7 @@ private struct LockScreenContent: View {
     let lockoutMessage: String?
     let expectedLength: Int
     let errorShakeCount: Int
+    let passcodeFocusTrigger: Int
     let onBiometricUnlock: () -> Void
     let onUnlock: () -> Void
 
@@ -1012,6 +1034,7 @@ private struct LockScreenContent: View {
                         title: String(localized: "输入密码"),
                         text: $unlockInput,
                         autoFocus: shouldAutoFocusPasscode,
+                        focusTrigger: passcodeFocusTrigger,
                         shakeTrigger: errorShakeCount
                     ) {
                         if unlockKind.isReadyForSubmission(unlockInput) && !isSubmittingUnlock && !isAnimatingUnlock && lockoutMessage == nil {
@@ -1027,6 +1050,7 @@ private struct LockScreenContent: View {
                         value: $unlockInput,
                         expectedLength: expectedLength,
                         autoFocus: shouldAutoFocusPasscode,
+                        focusTrigger: passcodeFocusTrigger,
                         shakeTrigger: errorShakeCount,
                         onCompleted: autoSubmitNumericPasscode ? { performUnlockWithIconAnimation() } : nil
                     )
@@ -1054,7 +1078,7 @@ private struct LockScreenContent: View {
                     performUnlockWithIconAnimation(action: onBiometricUnlock)
                 }
                 .frame(maxWidth: .infinity, alignment: .center)
-                .disabled(isAnimatingUnlock || isSubmittingUnlock)
+                .disabled(isAnimatingUnlock || isSubmittingUnlock || lockoutMessage != nil)
                 .alignmentGuide(.listRowSeparatorLeading) { _ in
                     return 0 // 强制分割线从 0（最左侧）开始
                 }
