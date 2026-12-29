@@ -5,7 +5,7 @@
 ## 会话与认证生命周期
 
 - `AppSessionViewModel` 协调当前空间、认证请求、自动锁定与交互计时；`AppLockService` 处理密码校验与锁定状态；`VaultCryptoService` 管理密钥与加解密。认证成功与密钥安装到会话为独立步骤。
-- 生物识别请求由会话持有 `LAContext`、进行中状态与请求 ID；需要系统认证的 Keychain 读取必须在后台线程执行，异步返回仅在仍匹配当前请求时生效。锁定、进后台或密码解锁立即令旧认证失效；修改相关逻辑时核对完整链路，不额外叠加自动认证入口。
+- 生物识别请求由会话持有 `LAContext`、进行中状态与请求 ID；需要系统认证的 Keychain 读取必须在后台线程执行，异步返回仅在仍匹配当前请求时生效。锁定、进后台或密码解锁立即令旧认证失效，密码错误冷却锁定期同样在服务层与会话层阻断自动和手动生物识别；修改相关逻辑时核对完整链路，不额外叠加自动认证入口。
 
 ## 空间密码、密钥与空间删除
 
@@ -25,7 +25,7 @@
 
 - 截屏通知触发锁定由 `screenPrivacyProtectionEnabled` 控制；「翻转朝下时锁定」（仅 iPhone / iPad，默认关闭）仅在前台已解锁时监听 `UIDevice` 姿态并按非 `.faceDown` → `.faceDown` 边沿锁定（不自动重试生物识别），备份导出/恢复期间抑制翻转锁定。
 - 「合上屏幕时锁定」（仅 Duo 检测到铰链时显示，默认关闭）由 `AppRootView` 监听 `onHingeChange`，按展开 → 合上边沿锁定（忽略瞬时 `hinge == nil`）；锁屏等待生物识别且开启「区分内外屏」时切换内外屏会取消旧请求并按新屏幕重新发起。
-- `hideContentDuringCapture`（默认开启）控制前台录屏/投屏遮罩，关闭不影响后台遮罩与截屏锁定。`ScreenPrivacyCover` 使用当前 scene 的非 key `UIWindow` 覆盖 SwiftUI 与 UIKit 呈现。
+- `hideContentDuringCapture`（默认开启）控制前台录屏/投屏遮罩，关闭不影响后台遮罩与截屏锁定。`ScreenPrivacyCover` 使用当前 scene 的非 key `UIWindow` 覆盖 SwiftUI 与 UIKit 呈现，且在 `.fullScreen` / `.fullScreenCover` 临时移出底层视图时不注销场景监听（仅在 scene 断开或卸载时清理）。
 - 锁屏系统认证或 `AppIconCoordinator.applyAlternateIconName(_:)` 系统改图标弹窗引起的短暂场景失活不触发遮罩；实际进入后台时立即清标并加遮罩锁定。`.vaultDidLock` 通知负责关闭原生照片预览。
 - 「受保护媒体库」（持久化键 `advancedDataProtectionEnabled`）采用内存解密预览，不落原始文件明文临时文件；强保护媒体保持独立展示与播放路径，不能合并到普通预览。
 - 手动解锁的 0.3 秒图标动画等待为已确认产品决定，见 [PRODUCT.md](../PRODUCT.md)。
