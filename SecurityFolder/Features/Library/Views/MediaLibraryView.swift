@@ -11,6 +11,7 @@ private enum MacSidebarMetrics {
 #endif
 
 struct MediaLibraryView: View {
+    @Environment(\.colorScheme) private var colorScheme
     @ObservedObject var viewModel: MediaLibraryViewModel
     @ObservedObject private var subscriptionManager = SubscriptionManager.shared
     let adaptiveLayoutMode: AdaptiveLayoutMode
@@ -788,6 +789,14 @@ struct MediaLibraryView: View {
         return album.kind != .secureLibrary
     }
 
+    private var albumPreviewBackground: Color {
+        #if targetEnvironment(macCatalyst)
+        Color(uiColor: .secondarySystemBackground)
+        #else
+        Color(uiColor: .secondarySystemGroupedBackground)
+        #endif
+    }
+
     private func albumButton(_ album: AlbumCellModel) -> some View {
         Button {
             showAlbumDetail(album.id)
@@ -803,9 +812,10 @@ struct MediaLibraryView: View {
                 .padding(.horizontal, 10)
                 .padding(.vertical, 8)
                 .background(
-                    Color.white,
+                    albumPreviewBackground,
                     in: RoundedRectangle(cornerRadius: 14, style: .continuous)
                 )
+                .environment(\.colorScheme, colorScheme)
         }
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             if album.allowsDeletion {

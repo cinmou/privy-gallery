@@ -428,7 +428,7 @@ final class MediaViewerController: UIViewController {
             self.cleanupAllPages()
         }
         backgroundObserver = NotificationCenter.default.addObserver(
-            forName: UIApplication.didEnterBackgroundNotification,
+            forName: UIApplication.willResignActiveNotification,
             object: nil,
             queue: .main
         ) { [weak self] _ in

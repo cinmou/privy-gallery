@@ -145,6 +145,10 @@ private struct InteractionCaptureView: UIViewRepresentable {
     func updateUIView(_ uiView: InteractionCaptureUIView, context: Context) {
         uiView.onInteraction = onInteraction
     }
+
+    static func dismantleUIView(_ uiView: InteractionCaptureUIView, coordinator: ()) {
+        uiView.detachRecognizers()
+    }
 }
 
 private final class InteractionCaptureUIView: UIView, UIGestureRecognizerDelegate {
@@ -184,10 +188,11 @@ private final class InteractionCaptureUIView: UIView, UIGestureRecognizerDelegat
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
+        guard let window else { return }
 
         if installedWindow !== window {
             detachRecognizers()
-            installRecognizersIfNeeded()
+            installRecognizersIfNeeded(in: window)
         }
     }
 
@@ -206,15 +211,14 @@ private final class InteractionCaptureUIView: UIView, UIGestureRecognizerDelegat
         onInteraction?()
     }
 
-    private func installRecognizersIfNeeded() {
-        guard let window else { return }
+    private func installRecognizersIfNeeded(in window: UIWindow) {
         installedWindow = window
         window.addGestureRecognizer(tapRecognizer)
         window.addGestureRecognizer(panRecognizer)
         window.addGestureRecognizer(hoverRecognizer)
     }
 
-    private func detachRecognizers() {
+    func detachRecognizers() {
         installedWindow?.removeGestureRecognizer(tapRecognizer)
         installedWindow?.removeGestureRecognizer(panRecognizer)
         installedWindow?.removeGestureRecognizer(hoverRecognizer)

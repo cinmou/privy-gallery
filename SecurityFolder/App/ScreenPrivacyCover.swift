@@ -6,6 +6,8 @@ import UIKit
 /// It never becomes key, so showing it cannot interrupt Face ID or keyboard focus.
 struct ScreenPrivacyCover: UIViewRepresentable {
     @ObservedObject var session: AppSessionViewModel
+    @AppStorage(AppSettingsKey.appTheme)
+    private var appTheme = ThemeOption.system.rawValue
     @AppStorage(AppSettingsKey.hideContentDuringCapture)
     private var hideContentDuringCapture = AppSettingsKey.defaultHideContentDuringCapture
     #if !targetEnvironment(macCatalyst)
@@ -26,6 +28,7 @@ struct ScreenPrivacyCover: UIViewRepresentable {
     func makeUIView(context: Context) -> PrivacyWindowAnchor {
         PrivacyWindowAnchor(
             session: session,
+            appTheme: appTheme,
             hideContentDuringCapture: hideContentDuringCapture,
             cameraDisguiseEnabled: cameraDisguiseEnabled,
             forceCameraDisguiseForCurrentLock: forceCameraDisguiseForCurrentLock
@@ -34,6 +37,7 @@ struct ScreenPrivacyCover: UIViewRepresentable {
 
     func updateUIView(_ uiView: PrivacyWindowAnchor, context: Context) {
         uiView.updateConfiguration(
+            appTheme: appTheme,
             hideContentDuringCapture: hideContentDuringCapture,
             cameraDisguiseEnabled: cameraDisguiseEnabled,
             forceCameraDisguiseForCurrentLock: forceCameraDisguiseForCurrentLock
@@ -51,17 +55,20 @@ final class PrivacyWindowAnchor: UIView {
     private var coverWindow: UIWindow?
     private var observers: [NSObjectProtocol] = []
     private var isSceneActive = false
+    private var appTheme: String
     private var hideContentDuringCapture: Bool
     private var cameraDisguiseEnabled: Bool
     private var forceCameraDisguiseForCurrentLock: Bool
 
     init(
         session: AppSessionViewModel,
+        appTheme: String,
         hideContentDuringCapture: Bool,
         cameraDisguiseEnabled: Bool,
         forceCameraDisguiseForCurrentLock: Bool
     ) {
         self.session = session
+        self.appTheme = appTheme
         self.hideContentDuringCapture = hideContentDuringCapture
         self.cameraDisguiseEnabled = cameraDisguiseEnabled
         self.forceCameraDisguiseForCurrentLock = forceCameraDisguiseForCurrentLock
@@ -74,7 +81,9 @@ final class PrivacyWindowAnchor: UIView {
     override func didMoveToWindow() {
         super.didMoveToWindow()
         guard let scene = window?.windowScene else {
-            detach()
+            // Presenting a .fullScreen / .fullScreenCover modal (e.g. Live Photo or strong-protection
+            // preview) temporarily removes the presenting root view from its window while the scene
+            // remains active. Keep observing until the scene disconnects or SwiftUI dismantles us.
             return
         }
         guard observedScene !== scene else { return }
@@ -122,6 +131,9 @@ final class PrivacyWindowAnchor: UIView {
             anchor.updateMacWindowSharingType()
             #endif
         }
+        observe(UIScene.didDisconnectNotification) { anchor in
+            anchor.detach()
+        }
         observers.append(NotificationCenter.default.addObserver(
             forName: UIScreen.capturedDidChangeNotification, object: scene.screen, queue: .main
         ) { [weak self] _ in
@@ -143,10 +155,12 @@ final class PrivacyWindowAnchor: UIView {
     }
 
     func updateConfiguration(
+        appTheme: String,
         hideContentDuringCapture: Bool,
         cameraDisguiseEnabled: Bool,
         forceCameraDisguiseForCurrentLock: Bool
     ) {
+        self.appTheme = appTheme
         self.hideContentDuringCapture = hideContentDuringCapture
         self.cameraDisguiseEnabled = cameraDisguiseEnabled
         self.forceCameraDisguiseForCurrentLock = forceCameraDisguiseForCurrentLock
@@ -154,6 +168,24 @@ final class PrivacyWindowAnchor: UIView {
         #if targetEnvironment(macCatalyst)
         updateMacWindowSharingType()
         #endif
+    }
+
+    private func resolvedUserInterfaceStyle(
+        for scene: UIWindowScene,
+        useCameraDisguiseCover: Bool
+    ) -> UIUserInterfaceStyle {
+        if useCameraDisguiseCover {
+            return .dark
+        }
+        switch ThemeOption(rawValue: appTheme) ?? .system {
+        case .light:
+            return .light
+        case .dark:
+            return .dark
+        case .system:
+            return window?.traitCollection.userInterfaceStyle
+                ?? scene.traitCollection.userInterfaceStyle
+        }
     }
 
     private func updateCover() {
@@ -170,9 +202,7 @@ final class PrivacyWindowAnchor: UIView {
             isCameraDisguise: useCameraDisguiseCover
         )
         let coverBackground: UIColor = useCameraDisguiseCover ? .black : .systemBackground
-        let coverStyle: UIUserInterfaceStyle = useCameraDisguiseCover
-            ? .dark
-            : (window?.traitCollection.userInterfaceStyle ?? .unspecified)
+        let coverStyle = resolvedUserInterfaceStyle(for: scene, useCameraDisguiseCover: useCameraDisguiseCover)
 
         // 零延迟立即遮罩，避免录屏或切出瞬间出现淡入暴露窗口。
         UIView.performWithoutAnimation {
@@ -182,6 +212,7 @@ final class PrivacyWindowAnchor: UIView {
 
             if coverWindow == nil {
                 let cover = UIWindow(windowScene: scene)
+                cover.frame = scene.coordinateSpace.bounds
                 cover.windowLevel = .alert + 1
                 cover.overrideUserInterfaceStyle = coverStyle
                 cover.backgroundColor = coverBackground
@@ -190,6 +221,7 @@ final class PrivacyWindowAnchor: UIView {
                 cover.rootViewController = host
                 coverWindow = cover
             } else if let host = coverWindow?.rootViewController as? UIHostingController<PrivacyCoverContent> {
+                coverWindow?.frame = scene.coordinateSpace.bounds
                 coverWindow?.overrideUserInterfaceStyle = coverStyle
                 coverWindow?.backgroundColor = coverBackground
                 host.view.backgroundColor = coverBackground
