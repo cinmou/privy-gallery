@@ -246,12 +246,7 @@ struct VaultCameraSheetView: View {
                 }
             }
 
-            HStack {
-                savedCounterSlot
-                    .frame(width: 84, alignment: .leading)
-
-                Spacer()
-
+            ZStack {
                 VaultCameraShutterButton(
                     mode: controller.mode,
                     isRecording: controller.isRecording,
@@ -260,17 +255,17 @@ struct VaultCameraSheetView: View {
                     action: handleShutterTap
                 )
 
-                Spacer()
-
                 HStack {
+                    savedCounterSlot
+
                     Spacer()
+
                     if controller.canSwitchCamera && !controller.isRecording {
                         VaultCameraSwitchButton {
                             controller.toggleCameraPosition()
                         }
                     }
                 }
-                .frame(width: 84, alignment: .trailing)
             }
         }
         .padding(.vertical, 14)
