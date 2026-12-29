@@ -1,8 +1,8 @@
 # vault-unpacker
 
-[English](README.md) · **简体中文** · [繁體中文](README.zh-Hant.md)
+[English (UK)](README.md) · **简体中文**
 
-跨平台命令行工具，可在不依赖 App 的情况下解密并提取 PrivyGallery 的 `.vault` 备份（支持 macOS、Linux、Windows）。工具使用 PBKDF2-HMAC-SHA256 派生密钥，流式校验并解密 AES-GCM 分块（不落地明文中间归档文件），解压 LZFSE/原始数据块，且不修改输入备份。格式规范见 [`docs/vault-format.md`](../../docs/vault-format.md)。
+跨平台命令行工具，可在不依赖 App 的情况下解密并提取 PrivyGallery 的 `.vault` 备份（支持 macOS、Linux、Windows）。工具使用 PBKDF2-HMAC-SHA256 派生密钥，流式校验并解密 AES-GCM 分块（不落地明文中间归档文件），解压 LZFSE/原始数据块，且不修改输入备份。格式规范见 [`docs/vault-format.zh-Hans.md`](../../docs/vault-format.zh-Hans.md)。
 
 ## 构建
 

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en-GB">
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -148,7 +148,6 @@
       <div class="lang" role="group" aria-label="Language">
         <button data-lang="en" class="active" onclick="setLang('en')">EN</button>
         <button data-lang="zhHans" onclick="setLang('zhHans')">简</button>
-        <button data-lang="zhHant" onclick="setLang('zhHant')">繁</button>
       </div>
       <a class="nav-link" href="https://github.com/cinmou/PrivyGallery">GitHub</a>
       <a class="btn btn--primary" data-i18n="nav.cta" href="https://apps.apple.com/us/app/privygallery-dual-space-vault/id6765981187">Get the App</a>
@@ -274,36 +273,9 @@
       "foot.unpacker": ".vault 解包器",
       "foot.privacy": "隐私政策",
       "foot.security": "安全策略"
-    },
-    zhHant: {
-      "nav.cta": "取得應用",
-      "hero.title": "把私密照片，留給自己",
-      "hero.sub": "面向 iPhone、iPad 與 Mac 的本機加密雙空間保險箱——無需帳號，不設雲端伺服器。",
-      "hero.github": "在 GitHub 檢視",
-      "screens.eyebrow": "應用一覽",
-      "feats.eyebrow": "為真正的隱私而設計",
-      "f1.t": "獨立雙空間與分時段生物辨識",
-      "f1.d": "兩個完全隔離的空間，各自獨立密碼與金鑰，支援依星期分時段 Face ID / Touch ID 路由、防試錯冷卻鎖定與脅迫密碼緊急清除。",
-      "f2.t": "強保護媒體庫",
-      "f2.d": "敏感照片與影片獨立存放且不混入一般搜尋，採用記憶體解密預覽、防錄影保護與零延遲背景隱私遮罩。",
-      "f3.t": "應用內加密拍攝與相機偽裝",
-      "f3.d": "拍照錄影直接加密寫入沙盒，不經過系統相簿、不記錄定位；支援偽裝為真實相機、多款主題圖示與桌面門面小工具。",
-      "f4.t": "相簿整理、本機搜尋與查重",
-      "f4.d": "以相簿、封存與垃圾桶整理照片、Live Photo 與影片，支援純本機名稱與日期篩選，以及精確與近似重複項清理。",
-      "f5.t": "本機優先，零帳號",
-      "f5.d": "無需註冊，無後端伺服器與分析追蹤 SDK。所有媒體與中繼資料皆透過 AES-GCM 於裝置本機加密儲存。",
-      "f6.t": "加密備份與開源解包器",
-      "f6.d": "按需匯出獨立密碼加密的多分卷 .vault 備份，隨時透過 App 或跨平台開源命令列解包器自主還原原檔。",
-      "prob.t": "為什麼要把隱藏的照片放在一起？",
-      "prob.d": "私密照片、證件與影片，理應擁有彼此隔離的空間、可靠的本機加密，以及隨時能自行還原的開放備份格式。",
-      "foot.copy": "© 2026 PrivyGallery",
-      "foot.appstore": "App Store",
-      "foot.unpacker": ".vault 解包器",
-      "foot.privacy": "隱私權政策",
-      "foot.security": "安全性政策"
     }
   };
-  const HTML_LANG = { en: "en", zhHans: "zh-Hans", zhHant: "zh-Hant" };
+  const HTML_LANG = { en: "en-GB", zhHans: "zh-Hans" };
 
   function setLang(lang) {
     const dict = I18N[lang] || I18N.en;
@@ -311,7 +283,7 @@
       const key = el.getAttribute("data-i18n");
       if (dict[key] != null) el.textContent = dict[key];
     });
-    document.documentElement.lang = HTML_LANG[lang] || "en";
+    document.documentElement.lang = HTML_LANG[lang] || "en-GB";
     document.querySelectorAll(".lang button").forEach(b =>
       b.classList.toggle("active", b.dataset.lang === lang));
     try { localStorage.setItem("pg-lang", lang); } catch (e) {}
@@ -320,9 +292,9 @@
   (function () {
     let saved = null;
     try { saved = localStorage.getItem("pg-lang"); } catch (e) {}
-    if (!saved) {
-      const n = (navigator.language || "en").toLowerCase();
-      saved = n.startsWith("zh") ? (/(hant|tw|hk|mo)/.test(n) ? "zhHant" : "zhHans") : "en";
+    if (saved !== "en" && saved !== "zhHans") {
+      const n = (navigator.language || "en-GB").toLowerCase();
+      saved = n.startsWith("zh") ? "zhHans" : "en";
     }
     setLang(saved);
   })();

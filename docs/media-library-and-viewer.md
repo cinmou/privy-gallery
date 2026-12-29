@@ -1,38 +1,40 @@
-# 媒体库与播放器
+# Media Library & Viewer
 
-本专题记录相册状态、搜索、网格、预览、播放器、内置相机与平台排版的技术约定。数据结构见 [ARCHITECTURE.md](../ARCHITECTURE.md)，产品约定见 [PRODUCT.md](../PRODUCT.md)。
+**English (UK)** · [简体中文](media-library-and-viewer.zh-Hans.md)
 
-## 相册、拖放与操作语义
+Technical conventions for album state, search, grids, previews, video playback, in-app capture, and platform layout. See [ARCHITECTURE.md](../ARCHITECTURE.md) for data structures and [PRODUCT.md](../PRODUCT.md) for product behaviour.
 
-- `MediaLibraryViewModel` 管理当前空间相册与媒体并负责持久化刷新。普通相册排除回收站、归档与强保护项；各专用入口按状态独立查询。
-- 操作语义严格分离：从自建相册移出仅解除归属，移到回收站、移出强保护、归档与永久删除各自对应独立操作与提示，不能混用。复制或从回收站恢复 Live Photo 时，静态图与配对视频均成功后才提交；批量导出仅更新成功准备项的上次导出时间。
-- **Mac Catalyst 拖放与框选**：侧边栏拖入普通自建相册增加归属（回收站拖入先恢复）；拖入「所有照片 / 所有视频」仅恢复匹配类型。App 内拖放只传空间与项目标识；普通网格拖出到 Finder 上限 10 MiB（后台准备文件 URL，超限提示改用导出）；受保护列表与回收站仅支持 App 内拖放。网格空白处可拖动框选，松手保留选区，单击空白清空选区并退出多选。
-- **封面编辑**：Mac 仅保留首张图片、符号与不显示封面（保留展示已有自定义封面）；iPhone、iPad 与 Duo 支持系统图库导入与手势裁剪。
+## Albums, drag-and-drop & action semantics
 
-## 内置相机与查找重复项
+- `MediaLibraryViewModel` manages the active space's albums and items and handles persistence refreshes. Regular albums exclude trash, archive, and strongly protected items; each dedicated collection queries by state independently.
+- Action semantics stay strictly separate: removing from a custom album only updates membership, whereas trashing, removing strong protection, archiving, and permanent deletion each have distinct actions and prompts. Duplicating or restoring a Live Photo commits only when both still image and companion video succeed; batch exports update `lastExportedAt` only for items prepared successfully.
+- **Mac Catalyst drag-and-drop & marquee selection**: dropping onto a regular custom album in the sidebar adds membership (restoring trashed items first); dropping onto "All Photos / All Videos" restores matching types only. In-app drags pass only space and item IDs; dragging from the regular grid to Finder is capped at 10 MiB (preparing URLs off the main thread and prompting users to use Export above the limit); strongly protected lists and trash allow in-app drags only. Dragging across empty grid space marquee-selects items and preserves the selection on release; clicking empty space clears selection and exits selection mode.
+- **Cover editing**: Mac offers first-item cover, SF Symbol, or no cover (still rendering existing custom covers); iPhone, iPad, and Duo add Photos import and gesture cropping.
 
-- **内置相机（仅 iPhone / iPad 有摄像头设备）**：在媒体库 `+`、相册 `更多 → 导入` 及空普通/自建/强加密相册的导入菜单中提供「拍摄」入口（归档、回收站、全局搜索与 Catalyst 不显示）。基于 `AVCaptureSession` 全自动模式（`VaultCameraController` / `VaultCameraSheetView`），照片从内存直接加密落盘、录像流式加密后立即删除临时文件，不经过系统图库且不写定位；在自建或强加密相册内打开时直接归属对应相册或强保护库。拍摄期间暂停自动锁定，切后台或锁定时立即关闭相机并清理临时目录。
-- **查找重复项**：仅扫描当前空间普通媒体，复用分块解密计算 SHA-256（Live Photo 同时比对静态图与伴随视频）。「同时查找近似照片」默认关闭并记住上次选择，开启时仅比对普通静态照片且需宽高比、Vision 特征距离与缩放像素差同时通过（标为「疑似副本」）；超 64 MiB 或无法解码的照片仍参与精确查重，在近似阶段计为跳过。列表与预览共用多选状态，iPhone / iPad 支持双指拖选，批量移入回收站每组至少保留 1 项；「全选重复项」仅选精确副本并每组保留最新导入项。
+## In-app camera & duplicate finder
 
-## 搜索、分页与平台布局
+- **In-app camera (iPhone / iPad with camera hardware only)**: exposed as "Capture" from the library `+` menu, album `More → Import`, and empty regular/custom/strongly protected album import menus (hidden in archive, trash, global search, and Catalyst). Built on `AVCaptureSession` auto mode (`VaultCameraController` / `VaultCameraSheetView`): photos encrypt directly from memory and videos stream-encrypt before immediately deleting staging files, never touching Photos or writing location metadata. Opening from a custom or strongly protected album assigns captured media directly to that album or library. Auto-lock is suspended during capture; backgrounding or locking immediately stops the camera and clears temporary directories.
+- **Duplicate finder**: scans regular media in the active space only, computing SHA-256 via chunked decryption (Live Photos hash both still image and companion video). "Also Find Near-Duplicate Photos" defaults to off and remembers the last toggle; when enabled, it compares regular still photos only and flags "Likely Duplicate" only when aspect ratio, Vision feature distance, and scaled pixel difference all pass. Photos over 64 MiB or unreadable by ImageIO still participate in exact hashing and count as skipped in the near-duplicate pass. List and preview share multi-selection state, iPhone / iPad support two-finger drag selection, trashing retains at least 1 item per group, and "Select All Duplicates" selects exact duplicates whilst keeping the newest import in each group.
 
-- **搜索范围与行为**：`MediaSearchQuery` 折叠大小写、全半角与首尾空格，匹配名称与原始文件名，支持类型与拍摄/导入日期筛选（缺拍摄时间不回退导入时间）。全局搜索仅覆盖当前空间普通媒体并另列匹配普通自建相册；相册内搜索沿用当前相册范围（含归档、回收站、强保护）。匹配在全量内存元数据完成后再分页（首屏 48 项，接近末尾按批次扩页，旧回调不重复扩页）；后台搜索使用不可变快照，发布前校验查询、版本与锁定状态，锁定时取消并清空。搜索列表、总数、预览翻页与返回缩略图共用同一结果集，预览内编辑后同步更新。
-- **搜索入口与筛选交互**（遵循 Apple [搜索字段](https://developer.apple.com/design/human-interface-guidelines/search-fields) 与 [弹出式面板](https://developer.apple.com/design/human-interface-guidelines/popovers) 指南）：
-  - iPhone、iPad、Duo 相册内搜索收进工具栏放大镜（位于“更多”左侧），点击展开聚焦、取消收起；Catalyst 保持工具栏原生搜索框。
-  - iPad / Duo 全局搜索使用侧栏上方 `TextField`（仅虚拟键盘时不自动聚焦，接硬件键盘可直接输入），Catalyst 用原生侧栏搜索；结果与筛选在右侧显示，全局结果页不重复显示搜索框或全局放大镜，切换相册或锁定时清空查询。
-  - 筛选集中于“更多”菜单的筛选面板（iPad 用 Popover，紧凑布局用 Sheet），结果区不放类型分段控件；仅保留一个「清除筛选」入口且保留名称查询；全局搜索清空名称且无筛选时回到提示态。
-- **工具栏规范**：统一使用 SF Symbols（加号添加、双向箭头排序、漏斗横线筛选、勾选圆圈选择、叉号取消），筛选图标不加圆框，启用条件用强调色与筛选摘要表达；浏览态右侧仅保留“更多”和搜索（多选时以“取消”替换搜索），按钮保留本地化辅助功能标签。
-- **多端侧栏与设置排版**：
-  - iPad、Duo（检测到铰链且水平尺寸 regular，折叠时回到单栏并在同一 `TabView` 切换以保留当前相册）与 Mac 侧栏宽度为 240–520 点、首选 285 点，分组间距 16 点；相册行采用 54 点封面栏与 12 点标题间距（iPad / Duo 搜索条用系统胶囊玻璃，iOS 18 回退系统填充色）。Mac 归档/回收站/设置采用紧凑单行（20 点图标栏、8 点间距、行高 ≥ 28 点）。
-  - **Mac Catalyst 设置排版**：设置首页、使用指南与法律说明最大宽度 640 点居中，其他设置子页最大宽度 720 点居中；所有 Mac 设置页面与弹窗统一使用 `systemBackground`（随深浅色变化），卡片用细边框、同组选项加分割线、标签与控件同行；使用指南与法律说明为连续可选中文本；版本信息页居中 80 点图标；密码验证弹窗用文字按钮并支持 Esc / Return，验证与备份弹窗设独立初始尺寸；媒体库弹出的会员中心底部提供「关闭」并支持 Esc；Debug 主应用会员中心允许临时切换会员权益（仅进程内有效）。
-  - **桌面小组件设置（`WidgetFacadeSettingsView`）**：每空间最多 1 个门面相册、最多 9 张照片，支持从系统图库（Mac 用文件选择器）或当前空间普通照片导入（去 EXIF/GPS 生成独立明文展示副本，不入 `.vault`），支持 4 种边框样式、定时轮换、手势裁剪与拖动排序，照片模式不叠加标题文字。
+## Search, pagination & platform layout
 
-## 预览与播放器
+- **Search scope & behaviour**: `MediaSearchQuery` folds case, width, and surrounding whitespace, matching display names and original filenames with media type and capture/import date filters (missing capture dates do not fall back to import dates). Global search covers regular media in the active space and lists matching custom albums; in-album search stays within the current album (including archive, trash, and strong protection). Filtering runs across all in-memory metadata before pagination (initial page 48 items, expanding near the end whilst ignoring stale callbacks); background search runs on immutable snapshots, verifying query, revision, and lock state before publishing, and cancels/clears on lock. Search grid, counts, preview paging, and zoom-return thumbnails share one result list and refresh after in-preview edits.
+- **Search entry & filter UX** (following Apple's [Search Fields](https://developer.apple.com/design/human-interface-guidelines/search-fields) and [Popovers](https://developer.apple.com/design/human-interface-guidelines/popovers) HIG):
+  - On iPhone, iPad, and Duo, in-album search sits behind a toolbar magnifying glass (left of More), expanding with focus on tap and collapsing on cancel; Catalyst keeps the native toolbar search field.
+  - Global search uses a top-of-sidebar `TextField` on iPad / Duo (avoiding auto-focus when only the software keyboard is present, allowing direct typing with a hardware keyboard) and native sidebar search on Catalyst; results and filters render in the detail pane without duplicating search fields, clearing on album switch or lock.
+  - Filters live inside the More menu's filter panel (Popover on iPad, Sheet on compact layouts) with no segmented type control in the results area; a single "Clear Filters" action preserves the name query; clearing both name and filters in global search returns to the empty prompt.
+- **Toolbar conventions**: use standard SF Symbols (plus for add, bidirectional arrows for sort, funnel lines for filter, checkmark circle for select, xmark for cancel); the filter glyph has no circular border and conveys active state via accent colour and filter summary; browse mode keeps only More and Search on the trailing side (replacing Search with Cancel whilst selecting), all with localised accessibility labels.
+- **Multi-platform sidebar & Settings layout**:
+  - iPad, Duo (hinge present and regular horizontal size class; folding returns to single-column within the same `TabView` to preserve the active album), and Mac sidebars span 240–520 pt (ideal 285 pt) with 16 pt section spacing and 54 pt cover columns / 12 pt title spacing (iPad / Duo search bars use system capsule glass, falling back to system fill on iOS 18). Mac archive/trash/settings rows use compact single lines (20 pt icon column, 8 pt spacing, ≥ 28 pt row height).
+  - **Mac Catalyst Settings layout**: Settings home, User Guide, and Legal centre at max width 640 pt, other sub-pages at 720 pt; all Mac settings views and sheets use `systemBackground` (adapting to light/dark mode) with thin-bordered cards, intra-group dividers, and inline controls; User Guide and Legal are selectable continuous text; Version Info centres an 80 pt icon; passcode prompts use text buttons with Esc / Return support; auth and backup sheets define dedicated initial sizes; Membership Centre presented from the library includes a bottom Close button and Esc; Debug builds allow temporary in-process Pro tier switching.
+  - **Home Screen widget settings (`WidgetFacadeSettingsView`)**: up to 1 facade album and 9 photos per space, importing from Photos (file picker on Mac) or regular space photos (producing EXIF/GPS-stripped plaintext display copies excluded from `.vault`), with 4 border styles, timed rotation, gesture cropping, and drag reordering; photo mode omits title overlays.
 
-- 普通 iOS 照片通过 `PhotoPreviewPresentation` 接入系统 zoom 转场：翻页同步当前 UUID，返回定位对应缩略图；放大状态下不触发交互式下拉关闭；原图替换缩略图时保持当前缩放。视频、强保护预览与 Catalyst 走各自入口。
-- `MediaViewerController` 协调翻页与控件，`MediaPageController` 加载单个媒体，`MediaAssetProvider` 区分普通文件与强保护源。强保护视频单次交付上限 1 MiB、拒绝超限加密块、取消后立即停止读取，且禁用进度跳转与快进/快退。
-- 布局由 `MediaViewerOverlayLayout` 按安全区域计算：交互目标 ≥ 44 点，适配动态字号，窄空间底栏重排，长详情面板内滚动。视频控制组居中采用 92 点主按钮、64 点侧按钮、最大 30 点间距（空间不足缩至 ≥ 44 点）；`MediaPlaybackButton` 复用玻璃底板，播放状态用系统符号转场、快进/快退仅旋转箭头不动数字（减弱动态效果时直接更新）；进度条与倍速按钮共用淡入淡出与 6 点位移，进度刷新不重设控件透明度或变换。交互参考 [Telegram iOS 视频控件](https://github.com/TelegramMessenger/Telegram-iOS/blob/fb0e62ba8a147f0821da6aa63c09da7d79a10111/submodules/TelegramUI/Components/VideoPlaybackControlsComponent/Sources/VideoPlaybackControlsComponent.swift)（本项目使用 UIKit 与系统符号独立实现，未复制其源码或素材）。
+## Previews & media viewer
 
-## 验证重点
+- Regular iOS photos use `PhotoPreviewPresentation` for native zoom transitions: paging syncs the active UUID so dismissal returns to the right thumbnail, zooming disables interactive pull-down dismissal, and replacing the thumbnail with the full image preserves zoom scale. Videos, strongly protected previews, and Catalyst use their dedicated entry paths.
+- `MediaViewerController` coordinates paging and overlays, `MediaPageController` loads each item, and `MediaAssetProvider` separates regular and strongly protected sources. Strongly protected video caps each delivery at 1 MiB, rejects oversized encrypted chunks, stops immediately on cancellation, and disables seeking and skip controls.
+- `MediaViewerOverlayLayout` computes safe-area-aware geometry with ≥ 44 pt touch targets, Dynamic Type scaling, narrow-footer reflow, and scrollable detail panels. Video controls centre a 92 pt play/pause button with 64 pt skip buttons and up to 30 pt spacing (shrinking down to ≥ 44 pt when constrained); `MediaPlaybackButton` shares a glass backing with symbol transitions and rotating skip arrows (direct updates under Reduce Motion); scrubber and rate controls share fade + 6 pt vertical motion without resetting opacity/transform on progress ticks. Interaction proportions reference [Telegram iOS video controls](https://github.com/TelegramMessenger/Telegram-iOS/blob/fb0e62ba8a147f0821da6aa63c09da7d79a10111/submodules/TelegramUI/Components/VideoPlaybackControlsComponent/Sources/VideoPlaybackControlsComponent.swift) (implemented independently with UIKit and SF Symbols; no code or assets copied).
 
-按 [AGENTS.md](../AGENTS.md) 运行元数据、搜索或播放器布局回归脚本并编译受影响平台。涉及媒体库与预览时检查相册归属、首屏外搜索、翻页返回定位及普通/强保护隔离；界面调整检查横竖屏、窄窗口、大字体与长文件名。
+## Verification focus
+
+Run metadata, search, or player-layout regression scripts per [AGENTS.md](../AGENTS.md) and build affected platforms. Check album membership, off-screen search hits, zoom-return positioning, and regular/strong-protection isolation; check orientation changes, narrow windows, Dynamic Type, and long filenames on UI changes.

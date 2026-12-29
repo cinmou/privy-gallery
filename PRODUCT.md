@@ -1,32 +1,34 @@
-# PrivyGallery 产品说明
+# PrivyGallery Product Overview
 
-本文描述当前工作区的产品行为，已发布能力以实际发行版本为准。技术边界见 [ARCHITECTURE.md](ARCHITECTURE.md)，构建与验证见 [AGENTS.md](AGENTS.md)。
+**English (UK)** · [简体中文](PRODUCT.zh-Hans.md)
 
-## 产品定位
+This document describes the product behaviour of the current working tree; shipped capabilities depend on the released version. See [ARCHITECTURE.md](ARCHITECTURE.md) for technical boundaries and [AGENTS.md](AGENTS.md) for build and verification commands.
 
-本地优先的私密照片与视频保险箱，支持 iPhone、iPad 与 Mac Catalyst。无需账户或自建后端，不自动上传媒体；导出与分享仅由用户通过系统界面主动触发。Pro 为可选一次性买断购买，由 App Store 处理；已验证的买断状态缓存在本地 Keychain，切换 App Store 账号不丢失，发生退款撤销时自动失效。
+## Positioning
 
-## 核心功能
+A local-first encrypted photo and video vault for iPhone, iPad, and Mac Catalyst. No account or backend server is required and media is never uploaded automatically; export and sharing happen only when initiated by the user through system UI. Pro is an optional one-time purchase handled by the App Store; verified purchase state is cached in the local Keychain so switching App Store accounts retains access, whilst refund revocation clears it automatically.
 
-- **双空间与空间管理**：两个独立空间各自维护密码与生物识别配置。可在「设置 → 隐私与安全 → 空间管理」验证密码后永久删除当前空间：双空间时剩余空间自动作为主空间保留；单空间时清空空间数据与应用内本地备份包并回到初始引导。
-- **解锁与锁定机制**：支持 4 位、6 位和自定义密码、无操作锁定（时长由短到长排列，“无”置于末尾，修改后立即生效）、翻转朝下锁定（iPhone / iPad）、合上屏幕锁定（仅 Duo）以及胁迫密码紧急抹除；密码连续输错触发冷却锁定时同步阻断自动与手动生物识别，生物识别失败或取消后自动拉起密码键盘。双空间开启生物识别后，可在空间管理配置平时解锁空间与按星期生效的「分时段解锁」规则；Duo 另支持「区分内外屏」，在平时与各时段分别指定外屏和内屏空间（允许内外同空间）。
-- **快捷入口与桌面小组件**：iOS 控制中心快捷按钮面向所有用户免费开放，可在空间管理中指定目标空间。桌面「相册」小组件为会员专属，可在「设置 → 桌面小组件」为每个空间创建 1 个门面相册（最多 9 张照片，支持小/中/大/特大号、手势裁剪、4 种边框样式与定时轮换）；点击进入对应空间需通过认证。会员未选相册或相册为空时，iOS / iPadOS 显示「快速打开相机 / 长按添加相册」并点击进入伪装相机，Mac Catalyst 显示「快速打开 / 右键编辑选择相册」并进入解锁页；非会员在设置页置灰点击跳转会员中心，点击桌面小组件进入解锁页并引导至会员中心。门面照片独立存放，不计入 `.vault` 备份。
-- **主题图标与伪装相机（仅 iPhone / iPad）**：支持在「设置 → 应用图标」切换 17 款主题图标（9 款免费「换色经典」+ 8 款会员图标），并在「设置 → 隐私与安全」开关「伪装 App 为相机」（会员专属，开启前弹窗防呆确认）；开启后固定相机图标、启动进入可用相机，连点顶部“照片 / 视频” 3 次进入解锁页。Mac Catalyst 不包含控制中心、应用内拍摄、更换图标与伪装相机。
-- **导入与拍摄**：支持从系统照片、文件、共享扩展导入照片、Live Photo 与视频，以及在 iPhone / iPad 应用内连续拍照录像并直接加密保存（不经过系统图库、不记录定位）。开启「导入后删除」时，系统图库导入完成后再询问是否删除原件。
-- **相册、强保护与搜索**：支持多对多相册归属、相册颜色、封面、排序、归档与回收站；从自建相册移出仅改变归属，移入回收站与永久删除分别表达实际结果。受保护媒体库使用独立媒体库与预览规则，不混入普通搜索。搜索覆盖当前空间或当前相册的名称与原始文件名（另列匹配的普通相册），支持媒体类型、拍摄日期与导入日期筛选（Live Photo 归入照片，缺少拍摄时间不命中拍摄日期条件）。
-- **预览、播放与查重**：普通照片从缩略图展开并支持翻页、缩放与交互式返回（搜索预览仅在匹配结果中翻页，放大时不触发下拉关闭）；视频支持播放、倍速与进度操作，强保护视频沿用受限播放规则。设置内支持手动查找完全重复项及可选的近似照片。
-- **加密备份与恢复**：当前空间可生成一个或多个加密 `.vault` 分片备份供手动分享或另存；恢复追加到当前空间，不替换现有媒体库。
-- **首次提示与使用指南**：首次引导第 1 页展示核心亮点；首次进入隐私与安全、备份/恢复、当前备份文件、查找重复项与桌面小组件时自动弹出简明提示，所有说明统一收口在「设置 → 使用指南」。
+## Core capabilities
 
-## 已确认的设计决定
+- **Dual spaces & space management**: two isolated spaces each maintain independent passcodes and biometric settings. Either space can be permanently deleted from Settings → Privacy & Security → Space Management after verifying its passcode: deleting one space in a dual-space setup keeps the remaining space as the primary space; deleting the sole space clears space data and in-app backup files and returns to onboarding.
+- **Unlock & locking**: supports 4-digit, 6-digit, and custom passcodes, inactivity auto-lock (ordered shortest to longest with "Never" last, taking effect immediately when changed), flip face-down to lock (iPhone / iPad), fold screen to lock (Duo only), and a coercion passcode for emergency erasure. Passcode lockout throttling blocks both automatic and manual biometric unlock whilst active, and biometric failure or cancellation automatically raises the passcode keyboard. With dual spaces and biometrics enabled, users can configure a default biometric space plus weekday-based scheduled biometric routing; Duo additionally supports inner/outer display routing (allowing the same space on both).
+- **Quick entry & Home Screen widgets**: the iOS Control Centre shortcut is free for all users and targets a chosen space in Space Management. The Home Screen "Album" widget is Pro-only, supporting one facade album per space in Settings → Home Screen Widgets (up to 9 photos, small/medium/large/extra-large sizes, gesture cropping, 4 border styles, and timed rotation); tapping through to the space requires authentication. When no album is selected or the album is empty, Pro users on iOS / iPadOS see "Quick Open Camera / Long Press to Add Album" and launch into the disguise camera, whilst Mac Catalyst shows "Quick Open / Right-Click to Choose Album" and opens the lock screen; non-Pro users are routed to the membership sheet. Facade photos are stored separately and excluded from `.vault` backups.
+- **Alternate icons & camera disguise (iPhone / iPad only)**: Settings → App Icon offers 17 themed icons (9 free colour-swapped classics + 8 Pro icons), and Settings → Privacy & Security toggles "Disguise App as Camera" (Pro-only, guarded by a confirmation prompt). When enabled, the app uses the camera icon and launches directly into a working camera; triple-tapping the top "Photo / Video" mode pill opens the lock screen. Mac Catalyst excludes Control Centre shortcuts, in-app capture, alternate icons, and camera disguise.
+- **Import & in-app capture**: imports photos, Live Photos, and videos from Photos, Files, and the share extension, and supports continuous in-app photo and video capture on iPhone / iPad saved straight into encrypted storage (bypassing the system library with no GPS recorded). When "Delete After Import" is enabled, deletion of system originals is requested after import completes.
+- **Albums, strong protection & search**: supports many-to-many album membership, album colours, custom covers, sorting, archive, and trash. Removing an item from a custom album only changes membership; moving to trash and permanent deletion stay distinct. The Strongly Protected Library maintains separate storage, listing, and preview rules and never leaks into regular search. Search matches display names and original filenames within the current space or album (also listing matching regular albums), with media type, capture date, and import date filters (Live Photos match photos; items without capture dates do not match capture-date filters).
+- **Preview, playback & duplicate finder**: regular photos expand from their thumbnail with paging, zoom, and interactive zoom dismissal (search previews page only within matched results and disable pull-down dismissal whilst zoomed); videos support playback, speed, and seeking, whilst strongly protected videos keep restricted playback rules. Settings includes manual exact-duplicate scanning and optional near-duplicate photo detection.
+- **Encrypted backup & restore**: exports the current space into one or more password-encrypted `.vault` parts for manual sharing or saving; restoring appends to the current space without replacing existing items.
+- **First-run tips & user guide**: onboarding step 1 highlights core features; first visits to Privacy & Security, Backup/Restore, Saved Backups, Duplicate Finder, and Widgets show concise guidance, all consolidated in Settings → User Guide.
 
-- 优先使用 Apple 原生导航、列表、搜索、菜单与弹窗，保持操作语义一致。
-- Mac 设置首页与会员中心用细边框区分卡片，设置首页同组选项加分割线，保留系统底色与原生控件；Mac 应用菜单「关于 PrivyGallery」复用版本信息页。
-- 手机与宽屏保持相同信息层级，重排时尽量保留当前相册、查询与预览位置。
-- 播放器兼顾安全区域、动态字号与触控尺寸，长详情可滚动阅读；视频控件参考 Telegram iOS（居中播放/暂停、两侧快进/快退 15 秒，图标切换与箭头转动反馈），开启系统「减弱动态效果」时减少动画。
-- **手动解锁前的 0.3 秒图标动画与等待是刻意的体验设计，修改相关代码时保留。**
-- 「侦测到截屏后锁定」仅控制截屏后锁定（无法撤回已保存截图）；「录屏或投屏时隐藏内容」独立控制录屏遮罩并默认开启，关闭不影响后台隐私遮罩或密码锁定。
+## Confirmed design decisions
 
-## 能力边界
+- Prefer native Apple navigation, lists, search, menus, and sheets with consistent action semantics.
+- On Mac, the Settings home screen and Membership Centre separate cards with thin borders, add dividers between rows in the same group, and keep system backgrounds and native controls; the Mac menu bar's "About PrivyGallery" reuses the version info screen.
+- Compact and wide layouts share the same information hierarchy and preserve the current album, query, and preview state across resizes wherever possible.
+- The media viewer respects safe areas, Dynamic Type, and ≥ 44 pt touch targets, with scrollable long detail panels. Video controls follow Telegram iOS proportions (centred play/pause with 15 s skip buttons on either side, symbol transitions, and rotating arrows), reducing motion when Reduce Motion is enabled.
+- **The 0.3 s icon spin before manual unlock is an intentional experience choice; preserve it when modifying unlock code.**
+- "Lock After Screenshot" only locks on screenshot detection (iOS cannot revoke a saved screenshot); "Hide Content During Capture" independently controls the capture cover (enabled by default) without affecting the background privacy cover or passcode lock.
 
-暂不支持自动云同步、内容识别搜索或导入时自动去重。仅保存在应用内的备份随卸载丢失，需另存至外部位置；忘记密码、设备数据丢失或紧急抹除后无法代为恢复。详见 [PRIVACY.md](PRIVACY.md)、[SECURITY.md](SECURITY.md) 与 [备份与恢复](docs/backup-and-restore.md)。
+## Boundaries
+
+Automatic cloud sync, content-recognition search, and automatic import deduplication are not supported. Backups kept only inside the app are lost on uninstall and must be saved externally; forgotten passcodes, device loss, or emergency wipes cannot be recovered. See [PRIVACY.md](PRIVACY.md), [SECURITY.md](SECURITY.md), and [Backup and Restore](docs/backup-and-restore.md).

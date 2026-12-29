@@ -4,9 +4,9 @@ PrivyGallery 是本地加密媒体保险箱，支持 iPhone、iPad 与 Mac Catal
 
 ## 文档与目录入口
 
-- [PRODUCT.md](PRODUCT.md)：产品行为、交互约定与已确认的设计决定。
-- [ARCHITECTURE.md](ARCHITECTURE.md)：模块边界、数据结构与专题文档索引。
-- 专题文档：[认证与隐私](docs/auth-and-privacy.md)、[媒体库与播放器](docs/media-library-and-viewer.md)、[导入、备份与恢复](docs/backup-and-restore.md)、[`.vault` 格式规范](docs/vault-format.md)。
+- [PRODUCT.zh-Hans.md](PRODUCT.zh-Hans.md) / [PRODUCT.md](PRODUCT.md)：产品行为、交互约定与已确认的设计决定。
+- [ARCHITECTURE.zh-Hans.md](ARCHITECTURE.zh-Hans.md) / [ARCHITECTURE.md](ARCHITECTURE.md)：模块边界、数据结构与专题文档索引。
+- 专题文档（均提供英式英语 `.md` 与简体中文 `.zh-Hans.md`）：[认证与隐私](docs/auth-and-privacy.zh-Hans.md)、[媒体库与播放器](docs/media-library-and-viewer.zh-Hans.md)、[导入、备份与恢复](docs/backup-and-restore.zh-Hans.md)、[`.vault` 格式规范](docs/vault-format.zh-Hans.md)。
 - `SecurityFolder/`：主应用（`App/`、`Core/`、`Features/`、`Shared/`）。
 - `Share/`：共享扩展；`Share/SharedImportSupport.swift` 同时被主应用编译。
 - `Widgets/`：桌面相册小组件与控制中心按钮；`Widgets/QuickEntryShared.swift` 同时被主应用编译。
@@ -23,7 +23,7 @@ PrivyGallery 是本地加密媒体保险箱，支持 iPhone、iPad 与 Mac Catal
 - 元数据由 `EncryptedMetadataStore` 以每空间独立加密 manifest 持久化；应用内保留的 `default.store` 清理代码仅为旧 SwiftData 遗留，不要另建存储体系。
 - 修改共享导入协议（`Share/SharedImportSupport.swift`）或快捷入口协议（`Widgets/QuickEntryShared.swift`）时同时检查扩展与主应用的读写双方。
 - 用户可见文案使用对应目标的 `.xcstrings` 并维护已有本地化。
-- 修改架构、公共接口或用户行为时，同步更新对应文档。
+- 修改架构、公共接口或用户行为时，同步更新对应中英文文档。
 
 ## 构建与验证
 

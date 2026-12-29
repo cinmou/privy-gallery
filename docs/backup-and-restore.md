@@ -1,28 +1,30 @@
-# 导入、备份与恢复
+# Import, Backup & Restore
 
-本专题记录导入队列、备份导出与恢复的流程及边界。字节级格式见 [vault-format.md](vault-format.md)，独立恢复工具见 [vault-unpacker](../tools/vault-unpacker/README.md)。
+**English (UK)** · [简体中文](backup-and-restore.zh-Hans.md)
 
-## 媒体导入与共享扩展
+Flows and boundaries for import queues, encrypted backup export, and restore. See [vault-format.md](vault-format.md) for the byte-level container layout and [vault-unpacker](../tools/vault-unpacker/README.md) for standalone recovery.
 
-- 系统照片与文件先经 `VaultFileStorageService` 加密入库，再写入元数据与相册归属；Live Photo 静态图与配对视频分别存储并关联为同一媒体项。
-- 系统照片导入统一命名为 `Imported Media N`（编号接续当前空间已有英文名，不随界面语言改变）；已有媒体名与用户改名保持不变，文件导入保留原文件名。批量导入取消或失败时保留已完成加密的媒体；开启「导入后删除」后在导入结束时按系统照片权限请求删除原件。普通导入不做内容去重。
-- 共享扩展将待导入文件与队列条目暂存于 App Group（可能为明文），主应用解锁对应空间后再加密入库并清理队列。`Share/SharedImportSupport.swift` 为两端共用协议，变更时须同时检查读写与清理逻辑。
+## Media import & share extension
 
-## 生成与分享备份
+- Photos and Files imports encrypt media via `VaultFileStorageService` first, then persist metadata and album memberships; a Live Photo's still image and companion video are stored separately and linked to the same `VaultItem`.
+- System Photos imports use the uniform name `Imported Media N` (continuing from existing English-numbered items in the space, independent of UI language); existing item names and user renames remain untouched, whilst Files imports keep original filenames. Cancelling or failing mid-batch preserves items already encrypted; when "Delete After Import" is on, deletion of originals is requested via Photos permissions once import finishes. Regular imports do not deduplicate by content.
+- The share extension stages pending files and queue records in the App Group (potentially plaintext) until the main app unlocks the target space, encrypts them into storage, and clears the queue. `Share/SharedImportSupport.swift` is shared by both targets; check both readers and writers whenever modifying it.
 
-- 导出前需验证当前空间密码并设置/确认独立备份密码。`VaultExportService` 读取快照与媒体流式构建归档并分块加密；大空间按容量拆分为多个可独立恢复的 `.vault` 分片。
-- 成品由 `VaultBackupFileStore` 保存在 `Application Support/BackupFiles`，生成后不自动弹出分享，由用户在「当前备份文件」页手动分享、另存或删除。Mac 通过系统文件选择器一次保存一个或多个分片（需保留 Mac 用户选定文件读写权限），iOS / iPadOS 使用系统分享面板；关闭面板后保留本地备份文件，删除备份不影响媒体库。仅存于应用内的备份会随卸载丢失。
+## Creating & sharing backups
 
-## 恢复到当前空间
+- Exporting requires verifying the active space passcode and setting/confirming an independent backup password. `VaultExportService` reads a snapshot and streams media into chunk-encrypted archives; large spaces split into multiple independently restorable `.vault` parts.
+- Completed backups are stored by `VaultBackupFileStore` under `Application Support/BackupFiles` without auto-opening a share sheet; users share, save, or delete parts manually from Saved Backups. Mac saves one or more parts via the system file exporter (requiring user-selected file read/write entitlement), whilst iOS / iPadOS uses the system share sheet; dismissing the sheet retains local backup files, and deleting backups never affects the media library. Backups kept only inside the app are lost on uninstall.
 
-- 恢复前验证当前空间密码并输入备份密码。`VaultImportService` 校验并解密归档，使用目标空间 DEK 重新加密媒体并追加到当前空间元数据（不替换现有内容）。
-- 一次选择多个分片时共用会话映射以合并跨分片相册与封面；恢复始终创建新的本地对象与存储路径，同名相册自动改名，重复恢复同一备份不自动跳过已有媒体。Live Photo 配对视频、封面与强保护状态按格式版本恢复。
+## Restoring into the active space
 
-## 格式与临时文件边界
+- Restoring requires verifying the active space passcode and entering the backup password. `VaultImportService` verifies and decrypts the archive, re-encrypts each blob under the target space DEK, and appends to current space metadata without replacing existing items.
+- Selecting multiple parts together shares a session map to merge cross-part albums and covers; restoring always creates fresh local IDs and storage paths, automatically renames colliding albums, and does not skip duplicates when restoring the same backup again. Live Photo companion videos, covers, and strong-protection flags restore according to format version.
 
-- 外层容器版本固定为 `2`，header 中的 `formatVersion` 为 `2` 或 `3`（`3` 表示分片含 Live Photo 配对视频或相册封面 blob），两者语义不可混淆。备份密钥由导出密码经 PBKDF2-HMAC-SHA256 派生，空间 DEK 不写入 `.vault`。
-- 导入导出的中间归档可能含明文，写于临时目录并在完成后清理；`BackupOperationRecoveryService` 记录未完成操作供下次启动清理残留。临时清理严禁删除 `Application Support/BackupFiles` 下已保存的 `.vault` 备份。
+## Format & temporary file boundaries
 
-## 验证重点
+- Outer container version is fixed at `2`, whilst header `formatVersion` is `2` or `3` (`3` indicates the part carries Live Photo companion video or album cover blobs) — never conflate the two. Backup keys derive from the export password via PBKDF2-HMAC-SHA256; space DEKs are never written into `.vault`.
+- Intermediate archives during export/import may hold plaintext in the temporary directory and are cleaned up on completion; `BackupOperationRecoveryService` tracks interrupted operations for next-launch cleanup. Temporary cleanup must never remove saved `.vault` backups under `Application Support/BackupFiles`.
 
-模型或记录变更运行 `test_media_metadata.py`；格式变更同时验证 App 导入导出与 `tools/vault-unpacker/` Go 测试（命令见 [AGENTS.md](../AGENTS.md)）。需覆盖错误密码、跨分片相册、Live Photo、封面、强保护状态与分享后文件保留；大文件内存与中断恢复须实机验证。
+## Verification focus
+
+Run `test_media_metadata.py` on model or record changes; verify both in-app export/restore and `tools/vault-unpacker/` Go tests on format changes (commands in [AGENTS.md](../AGENTS.md)). Cover wrong passwords, cross-part albums, Live Photos, covers, strong-protection flags, and post-share retention; verify large-file memory use and interrupted-operation recovery on physical devices.

@@ -2,25 +2,21 @@
   <img src="Materials/images/app-icon.png" alt="PrivyGallery" width="120" />
 </p>
 
-<h1 align="center">PrivyGallery</h1>
+<div align="center">
 
-<p align="center">
-  <strong>双空间保险箱</strong> —— 用于私密照片与视频的本地加密空间。
-</p>
+# Privy Gallery
 
-<p align="center">
-  <a href="README.md">English</a> ·
-  <strong>简体中文</strong> ·
-  <a href="README.zh-Hant.md">繁體中文</a>
-</p>
+[English (UK)](README.md) · **简体中文**
 
-<p align="center">
-  <a href="https://privygallery.cinmou.uk">宣传页</a> ·
-  <a href="tools/vault-unpacker/">.vault 解包器</a> ·
-  <a href="docs/vault-format.md">备份格式</a> ·
-  <a href="SECURITY.md">安全</a> ·
-  <a href="PRIVACY.md">隐私</a>
-</p>
+*用于私密照片与视频的本地加密空间。*
+
+[![官网](https://img.shields.io/badge/%E5%AE%98%E7%BD%91-007AFF?style=for-the-badge)](https://privygallery.cinmou.uk)
+[![隐私](https://img.shields.io/badge/%E9%9A%90%E7%A7%81-0A1317?style=for-the-badge)](PRIVACY.md#简体中文)
+[![安全](https://img.shields.io/badge/%E5%AE%89%E5%85%A8-31A24C?style=for-the-badge)](SECURITY.md#简体中文)
+[![备份格式](https://img.shields.io/badge/%E5%A4%87%E4%BB%BD%E6%A0%BC%E5%BC%8F-5D6C7B?style=for-the-badge)](docs/vault-format.zh-Hans.md)
+[![解包器](https://img.shields.io/badge/%E8%A7%A3%E5%8C%85%E5%99%A8-B89B5E?style=for-the-badge)](tools/vault-unpacker/README.zh-Hans.md)
+
+</div>
 
 <p align="center">
   <a href="https://apps.apple.com/cn/app/id6765981187">
@@ -49,10 +45,10 @@ PrivyGallery 是面向 iPhone、iPad 与 Mac Catalyst 的本地加密照片与�
 
 使用 Xcode 26 或更新版本打开 `SecurityFolder.xcodeproj`。主应用、共享扩展与小组件部署目标均为 iOS 18+，主应用同时支持 Mac Catalyst；真机构建前配置自己的签名团队与 Bundle ID。
 
-- [PRODUCT.md](PRODUCT.md) · [ARCHITECTURE.md](ARCHITECTURE.md) · [AGENTS.md](AGENTS.md)
-- 专题：[认证与隐私](docs/auth-and-privacy.md)、[媒体库与播放器](docs/media-library-and-viewer.md)、[备份与恢复](docs/backup-and-restore.md)、[`.vault` 格式](docs/vault-format.md)。
+- [PRODUCT.zh-Hans.md](PRODUCT.zh-Hans.md) · [ARCHITECTURE.zh-Hans.md](ARCHITECTURE.zh-Hans.md) · [AGENTS.md](AGENTS.md)
+- 专题：[认证与隐私](docs/auth-and-privacy.zh-Hans.md)、[媒体库与播放器](docs/media-library-and-viewer.zh-Hans.md)、[备份与恢复](docs/backup-and-restore.zh-Hans.md)、[`.vault` 格式](docs/vault-format.zh-Hans.md)。
 
-基于 CryptoKit、Keychain 与 LocalAuthentication（尚未经过正式第三方安全审计），安全边界与数据处理见 [SECURITY.md](SECURITY.md) 与 [PRIVACY.md](PRIVACY.md)。
+基于 CryptoKit、Keychain 与 LocalAuthentication（尚未经过正式第三方安全审计），安全边界与数据处理见 [SECURITY.md](SECURITY.md#简体中文) 与 [PRIVACY.md](PRIVACY.md#简体中文)。
 
 ## 本地化
 
