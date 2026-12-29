@@ -291,8 +291,13 @@ private struct FacadeAlbumRowThumbnail: View {
     let album: WidgetFacadePublicAlbum
     let revision: UUID
 
+    @State private var image: UIImage?
+
+    private var loadKey: String {
+        "\(album.id.uuidString)-\(album.photos.first?.id.uuidString ?? "none")-\(revision.uuidString)"
+    }
+
     var body: some View {
-        let image = loadCoverImage()
         ZStack {
             if let image {
                 Image(uiImage: image)
@@ -312,15 +317,58 @@ private struct FacadeAlbumRowThumbnail: View {
             RoundedRectangle(cornerRadius: 8, style: .continuous)
                 .strokeBorder(Color(uiColor: .separator).opacity(0.4), lineWidth: 0.5)
         }
-        .id("\(album.id.uuidString)-\(album.photos.first?.id.uuidString ?? "none")-\(revision.uuidString)")
+        .task(id: loadKey) {
+            let albumID = album.id
+            let filename = album.photos.first?.displayFilename
+            image = await Task.detached(priority: .userInitiated) {
+                guard let filename,
+                      let url = WidgetFacadeStore.photoDisplayFileURL(albumID: albumID, filename: filename) else {
+                    return nil
+                }
+                return WidgetFacadeImageProcessor.loadThumbnail(from: url, maxPixelSize: 160)
+            }.value
+        }
+    }
+}
+
+private struct FacadePhotoRowThumbnail: View {
+    let albumID: UUID
+    let photo: WidgetFacadePhotoItem
+    let revision: UUID
+
+    @State private var image: UIImage?
+
+    private var loadKey: String {
+        "\(photo.id.uuidString)-\(revision.uuidString)"
     }
 
-    private func loadCoverImage() -> UIImage? {
-        guard let first = album.photos.first,
-              let url = WidgetFacadeStore.photoDisplayFileURL(albumID: album.id, filename: first.displayFilename) else {
-            return nil
+    var body: some View {
+        Group {
+            if let image {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFill()
+            } else {
+                Rectangle()
+                    .fill(Color(uiColor: .secondarySystemFill))
+                    .overlay {
+                        Image(systemName: "photo")
+                            .foregroundStyle(.secondary)
+                    }
+            }
         }
-        return WidgetFacadeImageProcessor.loadThumbnail(from: url, maxPixelSize: 160)
+        .frame(width: 44, height: 44)
+        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .task(id: loadKey) {
+            let targetAlbumID = albumID
+            let filename = photo.displayFilename
+            image = await Task.detached(priority: .userInitiated) {
+                guard let url = WidgetFacadeStore.photoDisplayFileURL(albumID: targetAlbumID, filename: filename) else {
+                    return nil
+                }
+                return WidgetFacadeImageProcessor.loadThumbnail(from: url, maxPixelSize: 160)
+            }.value
+        }
     }
 }
 
@@ -376,8 +424,16 @@ private struct WidgetFacadeAlbumEditorView: View {
         editorBody
             .navigationTitle(resolvedDisplayTitle)
             .navigationBarTitleDisplayMode(.inline)
-            .onChange(of: titleInput) { _, _ in
+            .task(id: titleInput) {
+                guard album.title != resolvedDisplayTitle else { return }
+                try? await Task.sleep(for: .milliseconds(300))
+                guard !Task.isCancelled, album.title != resolvedDisplayTitle else { return }
                 persistAlbumChanges()
+            }
+            .onDisappear {
+                if album.title != resolvedDisplayTitle {
+                    persistAlbumChanges()
+                }
             }
             .onChange(of: album.borderStyle) { _, _ in
                 persistAlbumChanges()
@@ -693,25 +749,7 @@ private struct WidgetFacadeAlbumEditorView: View {
     #endif
 
     private func photoRowThumbnail(photo: WidgetFacadePhotoItem) -> some View {
-        let image = WidgetFacadeStore.photoDisplayFileURL(albumID: album.id, filename: photo.displayFilename)
-            .flatMap { WidgetFacadeImageProcessor.loadThumbnail(from: $0, maxPixelSize: 160) }
-        return Group {
-            if let image {
-                Image(uiImage: image)
-                    .resizable()
-                    .scaledToFill()
-            } else {
-                Rectangle()
-                    .fill(Color(uiColor: .secondarySystemFill))
-                    .overlay {
-                        Image(systemName: "photo")
-                            .foregroundStyle(.secondary)
-                    }
-            }
-        }
-        .frame(width: 44, height: 44)
-        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-        .id("\(photo.id.uuidString)-\(imageRevision.uuidString)")
+        FacadePhotoRowThumbnail(albumID: album.id, photo: photo, revision: imageRevision)
     }
 
     // MARK: - 导入、裁剪、排序与持久化
@@ -789,16 +827,23 @@ private struct WidgetFacadeAlbumEditorView: View {
         isImportingPhotos = true
 
         Task {
-            var rawDatas: [Data] = []
+            guard let directoryURL = try? WidgetFacadeStore.ensureAlbumDirectoryURL(for: targetAlbumID) else {
+                finishPhotoImport(WidgetFacadeImageImportResult(
+                    addedItems: [],
+                    errorMessage: String(localized: "无法访问小组件共享存储空间，请重试。")
+                ))
+                return
+            }
+            var added: [WidgetFacadePhotoItem] = []
             for pickerItem in itemsToImport {
-                if let data = try? await pickerItem.loadTransferable(type: Data.self) {
-                    rawDatas.append(data)
+                guard let data = try? await pickerItem.loadTransferable(type: Data.self) else { continue }
+                if let imported = await Task.detached(priority: .userInitiated, operation: {
+                    WidgetFacadeImageProcessor.importSingleImage(fromRawData: data, intoDirectory: directoryURL)
+                }).value {
+                    added.append(imported)
                 }
             }
-            let result = await Task.detached(priority: .userInitiated) {
-                WidgetFacadeImageProcessor.importImages(fromRawData: rawDatas, intoAlbumID: targetAlbumID)
-            }.value
-            finishPhotoImport(result)
+            finishPhotoImport(WidgetFacadeImageImportResult(addedItems: added, errorMessage: nil))
         }
     }
     #endif
@@ -813,7 +858,13 @@ private struct WidgetFacadeAlbumEditorView: View {
 
         Task {
             let result = await Task.detached(priority: .userInitiated) {
-                var rawDatas: [Data] = []
+                guard let directoryURL = try? WidgetFacadeStore.ensureAlbumDirectoryURL(for: targetAlbumID) else {
+                    return WidgetFacadeImageImportResult(
+                        addedItems: [],
+                        errorMessage: String(localized: "无法访问小组件共享存储空间，请重试。")
+                    )
+                }
+                var added: [WidgetFacadePhotoItem] = []
                 for url in targetURLs {
                     let accessed = url.startAccessingSecurityScopedResource()
                     defer {
@@ -821,11 +872,12 @@ private struct WidgetFacadeAlbumEditorView: View {
                             url.stopAccessingSecurityScopedResource()
                         }
                     }
-                    if let data = try? Data(contentsOf: url) {
-                        rawDatas.append(data)
+                    if let data = try? Data(contentsOf: url),
+                       let imported = WidgetFacadeImageProcessor.importSingleImage(fromRawData: data, intoDirectory: directoryURL) {
+                        added.append(imported)
                     }
                 }
-                return WidgetFacadeImageProcessor.importImages(fromRawData: rawDatas, intoAlbumID: targetAlbumID)
+                return WidgetFacadeImageImportResult(addedItems: added, errorMessage: nil)
             }.value
             finishPhotoImport(result)
         }
@@ -848,16 +900,22 @@ private struct WidgetFacadeAlbumEditorView: View {
 
         Task {
             let result = await Task.detached(priority: .userInitiated) {
-                var rawDatas: [Data] = []
+                guard let directoryURL = try? WidgetFacadeStore.ensureAlbumDirectoryURL(for: targetAlbumID) else {
+                    return WidgetFacadeImageImportResult(
+                        addedItems: [],
+                        errorMessage: String(localized: "无法访问小组件共享存储空间，请重试。")
+                    )
+                }
+                var added: [WidgetFacadePhotoItem] = []
                 for snapshot in snapshots {
                     if let decrypted = try? VaultFileStorageService.shared.decryptedData(
                         for: snapshot.relativePath,
                         space: snapshot.space
-                    ) {
-                        rawDatas.append(decrypted)
+                    ), let imported = WidgetFacadeImageProcessor.importSingleImage(fromRawData: decrypted, intoDirectory: directoryURL) {
+                        added.append(imported)
                     }
                 }
-                return WidgetFacadeImageProcessor.importImages(fromRawData: rawDatas, intoAlbumID: targetAlbumID)
+                return WidgetFacadeImageImportResult(addedItems: added, errorMessage: nil)
             }.value
             finishPhotoImport(result)
         }
@@ -1298,19 +1356,11 @@ private nonisolated enum WidgetFacadeImageProcessor {
     static let maxSourceLongEdge: CGFloat = 1440
     static let displayOutputSide: CGFloat = 960
 
-    static func importImages(
-        fromRawData rawDatas: [Data],
-        intoAlbumID albumID: UUID
-    ) -> WidgetFacadeImageImportResult {
-        guard let directoryURL = try? WidgetFacadeStore.ensureAlbumDirectoryURL(for: albumID) else {
-            return WidgetFacadeImageImportResult(
-                addedItems: [],
-                errorMessage: String(localized: "无法访问小组件共享存储空间，请重试。")
-            )
-        }
-
-        var added: [WidgetFacadePhotoItem] = []
-        for rawData in rawDatas {
+    static func importSingleImage(
+        fromRawData rawData: Data,
+        intoDirectory directoryURL: URL
+    ) -> WidgetFacadePhotoItem? {
+        autoreleasepool {
             guard let normalizedImage = decodeAndNormalizeSourceImage(from: rawData),
                   let strippedSourceJPEG = normalizedImage.jpegData(compressionQuality: 0.86),
                   let displayJPEG = renderDisplayJPEGData(
@@ -1319,7 +1369,7 @@ private nonisolated enum WidgetFacadeImageProcessor {
                       cropOffsetX: 0.0,
                       cropOffsetY: 0.0
                   ) else {
-                continue
+                return nil
             }
 
             let photoID = UUID()
@@ -1331,23 +1381,20 @@ private nonisolated enum WidgetFacadeImageProcessor {
             do {
                 try writeWidgetFile(data: strippedSourceJPEG, to: sourceURL)
                 try writeWidgetFile(data: displayJPEG, to: displayURL)
-                added.append(
-                    WidgetFacadePhotoItem(
-                        id: photoID,
-                        sourceFilename: sourceFilename,
-                        displayFilename: displayFilename,
-                        cropScale: 1.0,
-                        cropOffsetX: 0.0,
-                        cropOffsetY: 0.0
-                    )
+                return WidgetFacadePhotoItem(
+                    id: photoID,
+                    sourceFilename: sourceFilename,
+                    displayFilename: displayFilename,
+                    cropScale: 1.0,
+                    cropOffsetX: 0.0,
+                    cropOffsetY: 0.0
                 )
             } catch {
                 try? FileManager.default.removeItem(at: sourceURL)
                 try? FileManager.default.removeItem(at: displayURL)
+                return nil
             }
         }
-
-        return WidgetFacadeImageImportResult(addedItems: added, errorMessage: nil)
     }
 
     /// 使用 ImageIO 下采样并按 EXIF 方向矫正后重新绘制为干净的位图，彻底剥离 EXIF / GPS 元数据。

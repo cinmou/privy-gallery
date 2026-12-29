@@ -34,6 +34,7 @@ final class MediaViewerController: UIViewController {
     /// Non-interactive badge shown below the close button for Live Photo items.
     private let livePhotoBadge = MediaGlassIconButton(frame: .zero)
 
+    private let itemIndexByID: [UUID: Int]
     private var pageCache: [UUID: MediaPageController] = [:]
     private var currentPage: MediaPageController?
     private var currentIndex: Int
@@ -59,7 +60,12 @@ final class MediaViewerController: UIViewController {
         self.items = items
         self.initialItemID = initialItemID
         self.provider = provider
-        self.currentIndex = items.firstIndex { $0.id == initialItemID } ?? 0
+        let indexByID = Dictionary(
+            items.enumerated().map { ($0.element.id, $0.offset) },
+            uniquingKeysWith: { first, _ in first }
+        )
+        self.itemIndexByID = indexByID
+        self.currentIndex = indexByID[initialItemID] ?? 0
         super.init(nibName: nil, bundle: nil)
         modalPresentationStyle = .fullScreen
     }
@@ -374,7 +380,7 @@ final class MediaViewerController: UIViewController {
         currentPage?.setActive(false)
         currentPage = page
         photoTransitionSource?.currentItemID = page.item.id
-        currentIndex = items.firstIndex(of: page.item) ?? currentIndex
+        currentIndex = itemIndexByID[page.item.id] ?? currentIndex
         evictDistantCachedPages(around: currentIndex)
         page.applyPlaybackPreferences(rate: preferredPlaybackRate, isMuted: isMuted, isLooping: isLooping)
         page.setActive(true)
@@ -925,13 +931,13 @@ extension MediaViewerController: UIGestureRecognizerDelegate {
 extension MediaViewerController: UIPageViewControllerDataSource, UIPageViewControllerDelegate {
     func pageViewController(_ pageViewController: UIPageViewController, viewControllerBefore viewController: UIViewController) -> UIViewController? {
         guard let page = viewController as? MediaPageController,
-              let index = items.firstIndex(of: page.item) else { return nil }
+              let index = itemIndexByID[page.item.id] else { return nil }
         return self.page(for: index - 1)
     }
 
     func pageViewController(_ pageViewController: UIPageViewController, viewControllerAfter viewController: UIViewController) -> UIViewController? {
         guard let page = viewController as? MediaPageController,
-              let index = items.firstIndex(of: page.item) else { return nil }
+              let index = itemIndexByID[page.item.id] else { return nil }
         return self.page(for: index + 1)
     }
 

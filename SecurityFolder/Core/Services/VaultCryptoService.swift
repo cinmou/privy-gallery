@@ -508,7 +508,7 @@ final class VaultCryptoService {
         return result.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    func migrateFileToEncryptedStorageIfNeeded(at fileURL: URL, space: VaultSpaceKind) throws -> Bool {
+    nonisolated func migrateFileToEncryptedStorageIfNeeded(at fileURL: URL, space: VaultSpaceKind) throws -> Bool {
         guard fileManager.fileExists(atPath: fileURL.path(percentEncoded: false)) else {
             return false
         }
@@ -535,7 +535,7 @@ final class VaultCryptoService {
 
     /// 读取当前空间媒体文件的明文字节数。
     /// 备份导出需要基于明文大小构建清单，否则导入时无法正确还原文件流。
-    func plaintextByteCount(forEncryptedFileAt encryptedURL: URL) throws -> Int64 {
+    nonisolated func plaintextByteCount(forEncryptedFileAt encryptedURL: URL) throws -> Int64 {
         guard fileManager.fileExists(atPath: encryptedURL.path(percentEncoded: false)) else {
             throw VaultCryptoError.invalidEncryptedFile
         }
@@ -1271,6 +1271,8 @@ nonisolated final class VaultEncryptedStreamReader: @unchecked Sendable {
     private let chunks: [ChunkEntry]
     private let lock = NSLock()
     private var isClosed = false
+    private var cachedChunkIndex: Int?
+    private var cachedChunkPlaintext: Data?
 
     init(fileURL: URL, isEncrypted: Bool, key: SymmetricKey?, headerByteCount: Int, maxPlaintextChunkSize: Int) throws {
         self.handle = try FileHandle(forReadingFrom: fileURL)
@@ -1346,13 +1348,21 @@ nonisolated final class VaultEncryptedStreamReader: @unchecked Sendable {
         var chunkIndex = findChunkIndex(forPlaintextOffset: currentOffset)
         while currentOffset < targetEnd, chunkIndex < chunks.count {
             let entry = chunks[chunkIndex]
-            try handle.seek(toOffset: entry.fileOffset)
-            guard let combined = try handle.read(upToCount: entry.sealedLength),
-                  combined.count == entry.sealedLength else {
-                throw VaultCryptoError.invalidEncryptedFile
+            let plaintext: Data
+            if cachedChunkIndex == chunkIndex, let cached = cachedChunkPlaintext {
+                plaintext = cached
+            } else {
+                try handle.seek(toOffset: entry.fileOffset)
+                guard let combined = try handle.read(upToCount: entry.sealedLength),
+                      combined.count == entry.sealedLength else {
+                    throw VaultCryptoError.invalidEncryptedFile
+                }
+                let sealedBox = try AES.GCM.SealedBox(combined: combined)
+                let opened = try AES.GCM.open(sealedBox, using: key)
+                cachedChunkIndex = chunkIndex
+                cachedChunkPlaintext = opened
+                plaintext = opened
             }
-            let sealedBox = try AES.GCM.SealedBox(combined: combined)
-            let plaintext = try AES.GCM.open(sealedBox, using: key)
 
             let localStart = Int(currentOffset - entry.plaintextOffset)
             let localEnd = Int(min(entry.plaintextLength, targetEnd - entry.plaintextOffset))
@@ -1371,6 +1381,13 @@ nonisolated final class VaultEncryptedStreamReader: @unchecked Sendable {
         defer { lock.unlock() }
         guard !isClosed else { return }
         isClosed = true
+        cachedChunkIndex = nil
+        if var cached = cachedChunkPlaintext {
+            if !cached.isEmpty {
+                cached.resetBytes(in: 0..<cached.count)
+            }
+            cachedChunkPlaintext = nil
+        }
         try? handle.close()
     }
 

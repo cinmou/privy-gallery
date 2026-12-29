@@ -8,12 +8,20 @@ struct DuplicateMediaView: View {
         let items: [VaultItem]
     }
 
+    private struct VisibleGroup: Identifiable {
+        let id: UUID
+        let items: [VaultItem]
+        let isApproximate: Bool
+    }
+
     @ObservedObject var library: MediaLibraryViewModel
     @AppStorage(AppSettingsKey.duplicateScanGuideShown) private var duplicateScanGuideShown = false
     @State private var showingGuideAlert = false
     @State private var scanID: UUID?
     @AppStorage(AppSettingsKey.duplicateScanIncludesSimilarPhotos) private var includeNearPhotos = false
     @State private var result: DuplicateMediaScan.Result?
+    @State private var cachedVisibleGroups: [VisibleGroup] = []
+    @State private var cachedSelectableCopies: Set<UUID> = []
     @State private var itemByteCounts: [UUID: Int64] = [:]
     @State private var preview: PreviewSession?
     @State private var selectedIDs: Set<UUID> = []
@@ -25,9 +33,9 @@ struct DuplicateMediaView: View {
     #endif
 
     var body: some View {
-        let groups = result.map(visibleGroups) ?? []
+        let groups = cachedVisibleGroups
         let showsActions = scanID == nil && !groups.isEmpty
-        let selectableCopies = showsActions ? exactCopiesToSelect() : []
+        let selectableCopies = showsActions ? cachedSelectableCopies : []
         Group {
         #if targetEnvironment(macCatalyst)
         MacSettingsPageContainer {
@@ -60,8 +68,7 @@ struct DuplicateMediaView: View {
                     isDisabled: scanID != nil
                 )
                 .onChange(of: includeNearPhotos) { _, _ in
-                    result = nil
-                    selectedIDs.removeAll()
+                    clearScanResult()
                 }
             }
 
@@ -125,8 +132,7 @@ struct DuplicateMediaView: View {
                     .toggleStyle(.switch)
                     .disabled(scanID != nil)
                     .onChange(of: includeNearPhotos) { _, _ in
-                        result = nil
-                        selectedIDs.removeAll()
+                        clearScanResult()
                     }
             } footer: {
                 Text("查找当前空间中内容完全相同的普通照片和视频。")
@@ -230,6 +236,9 @@ struct DuplicateMediaView: View {
             guard let scanID else { return }
             await scan(id: scanID)
         }
+        .onChange(of: library.mediaPresentationRevision) { _, _ in
+            rebuildDerivedState()
+        }
         .onAppear {
             if !duplicateScanGuideShown {
                 duplicateScanGuideShown = true
@@ -239,9 +248,8 @@ struct DuplicateMediaView: View {
         .onDisappear { scanID = nil }
         .onReceive(NotificationCenter.default.publisher(for: .vaultDidLock)) { _ in
             scanID = nil
-            result = nil
+            clearScanResult()
             itemByteCounts = [:]
-            selectedIDs.removeAll()
             preview = nil
             showingTrashConfirmation = false
             showingGuideAlert = false
@@ -341,9 +349,10 @@ struct DuplicateMediaView: View {
     }
 
     private func canSelect(_ itemID: UUID) -> Bool {
-        guard let result,
-              let group = result.groups.first(where: { $0.ids.contains(itemID) }) else { return false }
-        return candidates.contains { $0.id != itemID && group.ids.contains($0.id) && !selectedIDs.contains($0.id) }
+        guard let group = cachedVisibleGroups.first(where: { $0.items.contains(where: { $0.id == itemID }) }) else {
+            return false
+        }
+        return group.items.contains { $0.id != itemID && !selectedIDs.contains($0.id) }
     }
 
     private func setSelected(_ isSelected: Bool, itemID: UUID) {
@@ -392,9 +401,8 @@ struct DuplicateMediaView: View {
 
     private func updateTwoFingerSelection(at location: CGPoint) {
         guard let selection = twoFingerSelection,
-              let result,
               let endID = rowID(at: location.y) else { return }
-        let orderedIDs = visibleGroups(from: result).flatMap { $0.items.map(\.id) }
+        let orderedIDs = cachedVisibleGroups.flatMap { $0.items.map(\.id) }
         guard let startIndex = orderedIDs.firstIndex(of: selection.startID),
               let endIndex = orderedIDs.firstIndex(of: endID) else { return }
 
@@ -410,24 +418,32 @@ struct DuplicateMediaView: View {
     }
     #endif
 
-    private func visibleGroups(from result: DuplicateMediaScan.Result) -> [(id: UUID, items: [VaultItem], isApproximate: Bool)] {
-        let itemsByID = Dictionary(uniqueKeysWithValues: candidates.map { ($0.id, $0) })
-        return result.groups.compactMap { group in
-            let items = group.ids.compactMap { itemsByID[$0] }
-            guard let id = group.ids.first, items.count > 1 else { return nil }
-            return (id, items, group.isApproximate)
-        }
+    private func clearScanResult() {
+        result = nil
+        cachedVisibleGroups = []
+        cachedSelectableCopies = []
+        selectedIDs.removeAll()
     }
 
-    private func exactCopiesToSelect() -> Set<UUID> {
-        guard let result else { return [] }
+    private func rebuildDerivedState() {
+        guard let result else {
+            cachedVisibleGroups = []
+            cachedSelectableCopies = []
+            return
+        }
         let itemsByID = Dictionary(uniqueKeysWithValues: candidates.map { ($0.id, $0) })
-        return Set(result.exactGroups.flatMap { group -> [UUID] in
+        cachedVisibleGroups = result.groups.compactMap { group in
+            let items = group.ids.compactMap { itemsByID[$0] }
+            guard let id = group.ids.first, items.count > 1 else { return nil }
+            return VisibleGroup(id: id, items: items, isApproximate: group.isApproximate)
+        }
+        cachedSelectableCopies = Set(result.exactGroups.flatMap { group -> [UUID] in
             let items = group.compactMap { itemsByID[$0] }
-            guard let newest = items.max(by: {
-                if $0.importedAt != $1.importedAt { return $0.importedAt < $1.importedAt }
-                return $0.id.uuidString < $1.id.uuidString
-            }) else { return [] }
+            guard items.count > 1,
+                  let newest = items.max(by: {
+                      if $0.importedAt != $1.importedAt { return $0.importedAt < $1.importedAt }
+                      return $0.id.uuidString < $1.id.uuidString
+                  }) else { return [] }
             return items.lazy.filter { $0.id != newest.id }.map(\.id)
         })
     }
@@ -473,6 +489,7 @@ struct DuplicateMediaView: View {
             guard !Task.isCancelled, scanID == id else { return }
             itemByteCounts = counts
             result = scanned
+            rebuildDerivedState()
         } catch {
             guard !Task.isCancelled, scanID == id else { return }
             errorMessage = error.localizedDescription
@@ -480,8 +497,7 @@ struct DuplicateMediaView: View {
     }
 
     private func moveSelectedToTrash() {
-        guard let result else { return }
-        let removableIDs = Set(visibleGroups(from: result).flatMap { group in
+        let removableIDs = Set(cachedVisibleGroups.flatMap { group in
             let ids = group.items.map(\.id)
             return ids.allSatisfy { selectedIDs.contains($0) } ? [] : ids.filter { selectedIDs.contains($0) }
         })

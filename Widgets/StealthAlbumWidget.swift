@@ -53,7 +53,7 @@ struct StealthAlbumWidgetEntry: TimelineEntry {
 
 struct StealthAlbumTimelineProvider: AppIntentTimelineProvider {
     private static let renderScale: CGFloat = 2.0
-    private static let maxPixelEdge: CGFloat = 1100
+    private static let maxPixelEdge: CGFloat = 960
 
     func placeholder(in context: Context) -> StealthAlbumWidgetEntry {
         .placeholder
@@ -109,11 +109,13 @@ struct StealthAlbumTimelineProvider: AppIntentTimelineProvider {
         }
 
         let decodedImages: [UIImage] = album.photos.compactMap { photo in
-            Self.loadDisplayImage(
-                albumID: album.id,
-                filename: photo.displayFilename,
-                photoPointSize: photoPointSize
-            )
+            autoreleasepool {
+                Self.loadDisplayImage(
+                    albumID: album.id,
+                    filename: photo.displayFilename,
+                    photoPointSize: photoPointSize
+                )
+            }
         }
 
         guard !decodedImages.isEmpty else {
@@ -132,13 +134,16 @@ struct StealthAlbumTimelineProvider: AppIntentTimelineProvider {
             return Timeline(entries: [entry], policy: .never)
         }
 
-        let entryCount = min(max(decodedImages.count * 2, 8), 16)
+        // Keep timeline batch compact to stay safely within WidgetKit's ~30 MB memory ceiling,
+        // advancing the starting index by wall-clock slot so `.atEnd` refreshes rotate seamlessly.
+        let startSlot = max(0, Int(floor(now.timeIntervalSinceReferenceDate / intervalSeconds))) % decodedImages.count
+        let entryCount = min(decodedImages.count, 6)
         let entries: [StealthAlbumWidgetEntry] = (0..<entryCount).map { step in
             StealthAlbumWidgetEntry(
                 date: now.addingTimeInterval(Double(step) * intervalSeconds),
                 destinationURL: destinationURL,
                 content: .photo(
-                    image: decodedImages[step % decodedImages.count],
+                    image: decodedImages[(startSlot + step) % decodedImages.count],
                     borderStyle: borderStyle
                 )
             )
@@ -305,7 +310,7 @@ struct StealthAlbumTimelineProvider: AppIntentTimelineProvider {
 
         let scale = effectiveScale(for: photoPointSize)
         let maxPointEdge = max(photoPointSize.width, photoPointSize.height)
-        let decodeMaxPixelSize = max(400, Int(ceil(maxPointEdge * scale * 1.2)))
+        let decodeMaxPixelSize = min(Int(maxPixelEdge), max(1, Int(ceil(maxPointEdge * scale))))
 
         let sourceOptions: [CFString: Any] = [
             kCGImageSourceShouldCache: false

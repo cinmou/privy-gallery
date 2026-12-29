@@ -8,6 +8,7 @@ nonisolated final class BackupOperationRecoveryService: @unchecked Sendable {
     private let fileManager = FileManager.default
     private let queue = DispatchQueue(label: "com.securityfolder.backup-recovery")
     private var cachedRecord: BackupOperationRecord?
+    private var cachedRecoveryDirectoryURL: URL?
 
     private init() {}
 
@@ -179,6 +180,10 @@ nonisolated final class BackupOperationRecoveryService: @unchecked Sendable {
     }
 
     private var recoveryDirectoryURL: URL? {
+        if let cachedRecoveryDirectoryURL,
+           fileManager.fileExists(atPath: cachedRecoveryDirectoryURL.path(percentEncoded: false)) {
+            return cachedRecoveryDirectoryURL
+        }
         guard let applicationSupportURL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else {
             return nil
         }
@@ -191,6 +196,7 @@ nonisolated final class BackupOperationRecoveryService: @unchecked Sendable {
         var resourceValues = URLResourceValues()
         resourceValues.isExcludedFromBackup = true
         try? directoryURL.setResourceValues(resourceValues)
+        cachedRecoveryDirectoryURL = directoryURL
         return directoryURL
     }
 

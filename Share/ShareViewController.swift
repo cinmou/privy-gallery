@@ -483,11 +483,11 @@ private struct ShareAttachment {
     }
 
     func loadThumbnail() async throws -> UIImage? {
-        let url = try await loadTemporaryFile()
-        defer { try? FileManager.default.removeItem(at: url) }
-
         let maxPixelSize: CGFloat = 312
         if contentType.conforms(to: .movie) {
+            let url = try await loadTemporaryFile()
+            defer { try? FileManager.default.removeItem(at: url) }
+
             let asset = AVURLAsset(url: url)
             let generator = AVAssetImageGenerator(asset: asset)
             generator.appliesPreferredTrackTransform = true
@@ -504,18 +504,32 @@ private struct ShareAttachment {
             return UIImage(cgImage: cgImage)
         }
 
-        guard let imageSource = CGImageSourceCreateWithURL(url as CFURL, nil) else {
-            return nil
+        return try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<UIImage?, Error>) in
+            provider.loadFileRepresentation(forTypeIdentifier: typeIdentifier) { url, error in
+                if let error {
+                    continuation.resume(throwing: error)
+                    return
+                }
+                guard let url,
+                      let imageSource = CGImageSourceCreateWithURL(
+                        url as CFURL,
+                        [kCGImageSourceShouldCache: false] as CFDictionary
+                      ) else {
+                    continuation.resume(returning: nil)
+                    return
+                }
+                let options: [CFString: Any] = [
+                    kCGImageSourceCreateThumbnailFromImageAlways: true,
+                    kCGImageSourceCreateThumbnailWithTransform: true,
+                    kCGImageSourceShouldCacheImmediately: true,
+                    kCGImageSourceThumbnailMaxPixelSize: maxPixelSize
+                ]
+                guard let cgImage = CGImageSourceCreateThumbnailAtIndex(imageSource, 0, options as CFDictionary) else {
+                    continuation.resume(returning: nil)
+                    return
+                }
+                continuation.resume(returning: UIImage(cgImage: cgImage))
+            }
         }
-        let options: [CFString: Any] = [
-            kCGImageSourceCreateThumbnailFromImageAlways: true,
-            kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceShouldCacheImmediately: true,
-            kCGImageSourceThumbnailMaxPixelSize: maxPixelSize
-        ]
-        guard let cgImage = CGImageSourceCreateThumbnailAtIndex(imageSource, 0, options as CFDictionary) else {
-            return nil
-        }
-        return UIImage(cgImage: cgImage)
     }
 }

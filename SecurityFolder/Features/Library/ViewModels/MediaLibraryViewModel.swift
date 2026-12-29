@@ -94,6 +94,7 @@ final class MediaLibraryViewModel: ObservableObject {
     private let metadataStore: EncryptedMetadataStore
     private let fileStorage: VaultFileStorageService
     private var lockGeneration = 0
+    private var hasScheduledInitialMigration = false
     private var activeImportTask: Task<Void, Never>?
     private var reservedCaptureQuotaCount = 0
     private var durationReadAttempts = Set<UUID>()
@@ -136,6 +137,7 @@ final class MediaLibraryViewModel: ObservableObject {
 
     private func handleVaultDidLock() {
         lockGeneration &+= 1
+        hasScheduledInitialMigration = false
         activeImportTask?.cancel()
         activeImportTask = nil
         isImportingMedia = false
@@ -248,13 +250,14 @@ final class MediaLibraryViewModel: ObservableObject {
             items = fetchedItems
             breakModelReferenceCycles(albums: previousAlbums, items: previousItems)
             let didNormalizePaths = normalizeStoredPaths(in: fetchedItems)
-            migratePlaintextFilesIfNeeded(in: fetchedItems)
+            scheduleInitialPlaintextMigrationIfNeeded(items: fetchedItems, albums: albums)
             let purgedItemIDs = purgeExpiredTrashItems(in: fetchedItems)
             items = fetchedItems.filter { !purgedItemIDs.contains($0.id) }
             if insertedRequiredAlbums || didNormalizePaths || !purgedItemIDs.isEmpty {
                 try persistCurrentState()
+            } else {
+                syncSharedImportAppState()
             }
-            syncSharedImportAppState()
         } catch {
             lastErrorMessage = error.localizedDescription
         }
@@ -752,7 +755,7 @@ final class MediaLibraryViewModel: ObservableObject {
         items.append(item)
         do {
             try persistCurrentState()
-            refresh()
+            mediaPresentationRevision &+= 1
             return true
         } catch {
             items.removeAll { $0.id == item.id }
@@ -971,17 +974,15 @@ final class MediaLibraryViewModel: ObservableObject {
             return
         }
 
-        batchDeleteLog("batchDelete.start", "count=\(itemIDs.count) albumKind=\(sourceAlbum.kind.rawValue)")
         let targetItems = items.filter { itemIDs.contains($0.id) }
         guard !targetItems.isEmpty else {
-            batchDeleteLog("batchDelete.metadataMutation.done", "count=0")
             return
         }
 
         switch sourceAlbum.kind {
         case .allPhotos, .allVideos, .archive:
             moveItemsToTrash(targetItems)
-        case .custom:
+        case .custom, .secureCustom:
             for item in targetItems {
                 item.albums.removeAll { $0.id == sourceAlbum.id }
                 item.updatedAt = .now
@@ -989,21 +990,11 @@ final class MediaLibraryViewModel: ObservableObject {
         case .secureLibrary:
             removeFromStrongProtection(itemIDs: Set(targetItems.map(\.id)))
             return
-        case .secureCustom:
-            for item in targetItems {
-                item.albums.removeAll { $0.id == sourceAlbum.id }
-                item.updatedAt = .now
-            }
         case .trash:
-            batchDeleteLog("batchDelete.fileCleanup.start", "count=\(targetItems.count)")
-            for item in targetItems {
-                permanentlyDelete(item)
-            }
-            batchDeleteLog("batchDelete.fileCleanup.finish", "count=\(targetItems.count)")
+            permanentlyDelete(targetItems)
         }
 
-        batchDeleteLog("batchDelete.metadataMutation.done", "count=\(targetItems.count)")
-        saveAndRefreshWithBatchDeleteLogs()
+        saveAndRefresh()
     }
 
     func moveDuplicateItemsToTrash(_ itemIDs: Set<UUID>) {
@@ -1012,15 +1003,13 @@ final class MediaLibraryViewModel: ObservableObject {
         }
         guard !targetItems.isEmpty else { return }
         moveItemsToTrash(targetItems)
-        saveAndRefreshWithBatchDeleteLogs()
+        saveAndRefresh()
     }
 
     private func moveItemsToTrash(_ targetItems: [VaultItem]) {
-        batchDeleteLog("batchDelete.fileCleanup.start", "count=\(targetItems.count)")
         for item in targetItems {
             moveItemToTrash(item)
         }
-        batchDeleteLog("batchDelete.fileCleanup.finish", "count=\(targetItems.count)")
     }
 
     func restoreFromTrash(itemID: UUID) {
@@ -1388,16 +1377,9 @@ final class MediaLibraryViewModel: ObservableObject {
     func permanentlyDeleteStrongProtected(itemIDs: Set<UUID>) {
         guard !itemIDs.isEmpty else { return }
         let targetItems = items.filter { itemIDs.contains($0.id) && $0.isStrongProtected }
-        batchDeleteLog("batchDelete.start", "count=\(targetItems.count) albumKind=strongProtected")
-        batchDeleteLog("batchDelete.fileCleanup.start", "count=\(targetItems.count)")
-        for item in targetItems {
-            permanentlyDelete(item)
-            fileStorage.clearDecryptedTemporaryFile(for: item.relativePath)
-            MediaThumbnailService.shared.removeCachedThumbnail(for: item.id)
-        }
-        batchDeleteLog("batchDelete.fileCleanup.finish", "count=\(targetItems.count)")
-        batchDeleteLog("batchDelete.metadataMutation.done", "count=\(targetItems.count)")
-        saveAndRefreshWithBatchDeleteLogs()
+        guard !targetItems.isEmpty else { return }
+        permanentlyDelete(targetItems)
+        saveAndRefresh()
     }
 
     func setSortOption(_ option: AlbumSortOption, for albumID: UUID) {
@@ -1516,34 +1498,39 @@ final class MediaLibraryViewModel: ObservableObject {
     }
 
     private func permanentlyDelete(_ item: VaultItem) {
-        do {
-            fileStorage.clearDecryptedTemporaryFile(for: item.relativePath)
-            if let companionPath = item.livePhotoCompanionRelativePath {
-                fileStorage.clearDecryptedTemporaryFile(for: companionPath)
+        permanentlyDelete([item])
+    }
+
+    @discardableResult
+    private func permanentlyDelete(_ targetItems: [VaultItem]) -> Set<UUID> {
+        var deletedIDs = Set<UUID>()
+        for item in targetItems {
+            do {
+                fileStorage.clearDecryptedTemporaryFile(for: item.relativePath)
+                if let companionPath = item.livePhotoCompanionRelativePath {
+                    fileStorage.clearDecryptedTemporaryFile(for: companionPath)
+                }
+                MediaThumbnailService.shared.removeCachedThumbnail(for: item.id)
+                try fileStorage.removeFile(relativePath: item.relativePath)
+                if let companionPath = item.livePhotoCompanionRelativePath {
+                    try fileStorage.removeFile(relativePath: companionPath)
+                }
+                item.albums.removeAll()
+                deletedIDs.insert(item.id)
+            } catch {
+                lastErrorMessage = error.localizedDescription
             }
-            MediaThumbnailService.shared.removeCachedThumbnail(for: item.id)
-            try fileStorage.removeFile(relativePath: item.relativePath)
-            if let companionPath = item.livePhotoCompanionRelativePath {
-                try fileStorage.removeFile(relativePath: companionPath)
-            }
-            item.albums.removeAll()
-            items.removeAll { $0.id == item.id }
-        } catch {
-            lastErrorMessage = error.localizedDescription
         }
+        if !deletedIDs.isEmpty {
+            items.removeAll { deletedIDs.contains($0.id) }
+        }
+        return deletedIDs
     }
 
     private func purgeExpiredTrashItems(in fetchedItems: [VaultItem]) -> Set<UUID> {
-        var purgedItemIDs = Set<UUID>()
-
-        for item in fetchedItems where item.isInTrash && trashRemainingDays(for: item) <= 0 {
-            permanentlyDelete(item)
-            if !items.contains(where: { $0.id == item.id }) {
-                purgedItemIDs.insert(item.id)
-            }
-        }
-
-        return purgedItemIDs
+        let expired = fetchedItems.filter { $0.isInTrash && trashRemainingDays(for: $0) <= 0 }
+        guard !expired.isEmpty else { return [] }
+        return permanentlyDelete(expired)
     }
 
     private func userAlbum(for id: UUID) -> VaultAlbum? {
@@ -1878,7 +1865,7 @@ final class MediaLibraryViewModel: ObservableObject {
                 if !importedEntries.isEmpty {
                     try self.persistCurrentState()
                     store.removeEntries(importedEntries)
-                    self.refresh()
+                    self.mediaPresentationRevision &+= 1
                     self.finishImport(with: MediaImportResultSummary(photoCount: photoCount, videoCount: videoCount))
                 } else if let lastSkippedError {
                     self.failImport(with: lastSkippedError)
@@ -1914,20 +1901,7 @@ final class MediaLibraryViewModel: ObservableObject {
     private func saveAndRefresh() {
         do {
             try persistCurrentState()
-            refresh()
-        } catch {
-            lastErrorMessage = error.localizedDescription
-        }
-    }
-
-    private func saveAndRefreshWithBatchDeleteLogs() {
-        do {
-            batchDeleteLog("batchDelete.save.begin", "albums=\(albums.count) items=\(items.count)")
-            try persistCurrentState()
-            batchDeleteLog("batchDelete.save.finish", "albums=\(albums.count) items=\(items.count)")
-            batchDeleteLog("batchDelete.refresh.begin", "")
-            refresh()
-            batchDeleteLog("batchDelete.refresh.finish", "albums=\(albums.count) items=\(items.count)")
+            mediaPresentationRevision &+= 1
         } catch {
             lastErrorMessage = error.localizedDescription
         }
@@ -1936,13 +1910,6 @@ final class MediaLibraryViewModel: ObservableObject {
     private func persistCurrentState() throws {
         try metadataStore.saveSnapshot(space: space, albums: albums, items: items)
         syncSharedImportAppState()
-    }
-
-    private func batchDeleteLog(_ name: String, _ details: String) {
-        #if DEBUG
-        let suffix = details.isEmpty ? "" : " \(details)"
-        print("[MediaLibraryDebug] \(name)\(suffix)")
-        #endif
     }
 
     private func normalizeStoredPaths(in fetchedItems: [VaultItem]) -> Bool {
@@ -1960,17 +1927,37 @@ final class MediaLibraryViewModel: ObservableObject {
         return didChange
     }
 
-    private func migratePlaintextFilesIfNeeded(in fetchedItems: [VaultItem]) {
-        for item in fetchedItems {
-            do {
-                try fileStorage.migrateFileToEncryptedStorageIfNeeded(relativePath: item.relativePath, space: item.space)
-            } catch {
-                lastErrorMessage = error.localizedDescription
+    private func scheduleInitialPlaintextMigrationIfNeeded(items fetchedItems: [VaultItem], albums fetchedAlbums: [VaultAlbum]) {
+        guard !hasScheduledInitialMigration else { return }
+        hasScheduledInitialMigration = true
+
+        var targets: [(path: String, space: VaultSpaceKind)] = fetchedItems.map { ($0.relativePath, $0.space) }
+        for album in fetchedAlbums {
+            if let coverPath = album.coverImageRelativePath {
+                targets.append((coverPath, space))
             }
         }
-        for album in albums {
-            guard let coverPath = album.coverImageRelativePath else { continue }
-            _ = try? fileStorage.migrateFileToEncryptedStorageIfNeeded(relativePath: coverPath, space: space)
+        guard !targets.isEmpty else { return }
+
+        let storage = fileStorage
+        let generation = lockGeneration
+        Task.detached(priority: .utility) { [weak self] in
+            var firstErrorMessage: String?
+            for target in targets {
+                do {
+                    try storage.migrateFileToEncryptedStorageIfNeeded(relativePath: target.path, space: target.space)
+                } catch {
+                    if firstErrorMessage == nil {
+                        firstErrorMessage = error.localizedDescription
+                    }
+                }
+            }
+            if let firstErrorMessage {
+                await MainActor.run {
+                    guard let self, self.lockGeneration == generation else { return }
+                    self.lastErrorMessage = firstErrorMessage
+                }
+            }
         }
     }
 
@@ -2160,7 +2147,8 @@ final class MediaLibraryViewModel: ObservableObject {
         let filtered = filteredItems(for: targetAlbum)
         let currentIDs = Set(filtered.map(\.id))
         let existing = targetAlbum.customOrderedUUIDs.filter { currentIDs.contains($0) }
-        let missing = filtered.map(\.id).filter { !existing.contains($0) }
+        let existingSet = Set(existing)
+        let missing = filtered.map(\.id).filter { !existingSet.contains($0) }
         return existing + missing
     }
 

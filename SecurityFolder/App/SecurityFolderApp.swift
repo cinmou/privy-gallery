@@ -86,8 +86,9 @@ struct SecurityFolderApp: App {
         let fixedDirectories = [
             temporaryURL.appendingPathComponent("VaultDecryptedCache", isDirectory: true),
             temporaryURL.appendingPathComponent("SystemPhotoImporter", isDirectory: true),
-            temporaryURL.appendingPathComponent(VaultCameraCaptureSupport.stagingDirectoryName, isDirectory: true)
-        ]
+            temporaryURL.appendingPathComponent(VaultCameraCaptureSupport.stagingDirectoryName, isDirectory: true),
+            fileManager.urls(for: .cachesDirectory, in: .userDomainMask).first?.appendingPathComponent("MediaThumbnailCache", isDirectory: true)
+        ].compactMap { $0 }
 
         for directory in fixedDirectories where fileManager.fileExists(atPath: directory.path(percentEncoded: false)) {
             try? fileManager.removeItem(at: directory)

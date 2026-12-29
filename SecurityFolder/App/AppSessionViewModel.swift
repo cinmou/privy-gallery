@@ -569,6 +569,9 @@ final class AppSessionViewModel: ObservableObject {
     func registerInteraction() {
         guard isUnlocked else { return }
         lastInteractionUptime = ProcessInfo.processInfo.systemUptime
+        if autoLockTimer == nil, autoLockTimeoutSeconds > 0 {
+            startAutoLockMonitoring()
+        }
     }
 
     func setAutoLockSuspended(_ suspended: Bool, token: UUID) {
@@ -688,6 +691,8 @@ final class AppSessionViewModel: ObservableObject {
 
     private func startAutoLockMonitoring() {
         autoLockTimer?.cancel()
+        autoLockTimer = nil
+        guard autoLockTimeoutSeconds > 0 else { return }
         autoLockTimer = Timer.publish(every: 1, on: .main, in: .common)
             .autoconnect()
             .sink { [weak self] _ in
@@ -698,7 +703,11 @@ final class AppSessionViewModel: ObservableObject {
     private func evaluateAutoLock() {
         guard isUnlocked, autoLockSuspensionTokens.isEmpty else { return }
         let timeoutSeconds = autoLockTimeoutSeconds
-        guard timeoutSeconds > 0 else { return }
+        guard timeoutSeconds > 0 else {
+            autoLockTimer?.cancel()
+            autoLockTimer = nil
+            return
+        }
 
         let timeoutInterval = TimeInterval(timeoutSeconds)
         if ProcessInfo.processInfo.systemUptime - lastInteractionUptime >= timeoutInterval {

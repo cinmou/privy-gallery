@@ -29,20 +29,21 @@ final class PlainMediaAssetProvider: MediaAssetProvider {
             let url = try VaultFileStorageService.shared.decryptedTemporaryURL(
                 for: relativePath,
                 originalFilename: originalFilename,
-                space: space
+                space: space,
+                cacheResult: false
             )
+            defer {
+                VaultFileStorageService.shared.clearDecryptedTemporaryURLIfManaged(url)
+            }
             try Task.checkCancellation()
-            if let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+            if let source = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
                let downsampled = MediaPreviewImageDecoder.decodePreviewImage(from: source) {
                 return downsampled
             }
-            if let image = UIImage(contentsOfFile: url.path(percentEncoded: false)) {
+            if let data = try? Data(contentsOf: url), let image = UIImage(data: data) {
                 return image
             }
-            guard let image = await MediaThumbnailService.shared.previewImage(for: item) else {
-                throw MediaAssetError.unreadableImage
-            }
-            return image
+            throw MediaAssetError.unreadableImage
         }.value
     }
 
@@ -124,7 +125,7 @@ nonisolated private enum MediaPreviewImageDecoder {
            let width = properties[kCGImagePropertyPixelWidth] as? CGFloat,
            let height = properties[kCGImagePropertyPixelHeight] as? CGFloat,
            max(width, height) <= maxPreviewPixelSize,
-           let cgImage = CGImageSourceCreateImageAtIndex(source, 0, nil) {
+           let cgImage = CGImageSourceCreateImageAtIndex(source, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary) {
             let orientation = (properties[kCGImagePropertyOrientation] as? UInt32).flatMap(CGImagePropertyOrientation.init(rawValue:))
             return UIImage(cgImage: cgImage, scale: 1, orientation: orientation.map(uiImageOrientation(from:)) ?? .up)
         }
@@ -132,6 +133,7 @@ nonisolated private enum MediaPreviewImageDecoder {
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
             kCGImageSourceThumbnailMaxPixelSize: maxPreviewPixelSize
         ]
         guard let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {

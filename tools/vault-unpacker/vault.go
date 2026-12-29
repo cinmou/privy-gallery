@@ -39,7 +39,7 @@ const (
 	codecLZFSE = 1
 
 	maxHeaderBytes     = 2 << 20
-	maxCiphertextBytes = 64 << 20
+	maxCiphertextBytes = 32 << 20
 	maxManifestBytes   = 64 << 20
 	maxPathBytes       = 4096
 	maxPlaintextChunk  = 16 << 20
@@ -147,18 +147,21 @@ func (rd *reader) u64() (uint64, error) {
 	return binary.BigEndian.Uint64(b), nil
 }
 
-// decryptVaultToArchive reads a .vault file, derives the key from the password,
-// AES-GCM-decrypts every chunk and writes the reconstructed SVAR archive to
-// archivePath. It returns the parsed header. A wrong password surfaces as
-// ErrWrongPassword.
-func decryptVaultToArchive(vaultPath, password, archivePath string) (*vaultHeader, error) {
-	in, err := os.Open(vaultPath)
-	if err != nil {
-		return nil, err
-	}
-	defer in.Close()
+// svexDecryptReader streams AES-GCM-decrypted SVAR plaintext directly from an
+// open .vault file without writing a multi-GB plaintext archive to /tmp.
+type svexDecryptReader struct {
+	rd            *reader
+	header        vaultHeader
+	gcm           cipher.AEAD
+	expectedChunk uint32
+	delivered     int64
+	sealedBuf     []byte
+	cur           []byte
+	eof           bool
+}
 
-	rd := newReader(in)
+func openVaultStream(r io.Reader, password string) (*svexDecryptReader, error) {
+	rd := newReader(r)
 
 	magic, err := rd.full(len(vaultMagic))
 	if err != nil {
@@ -228,96 +231,164 @@ func decryptVaultToArchive(vaultPath, password, archivePath string) (*vaultHeade
 		return nil, err
 	}
 
+	return &svexDecryptReader{
+		rd:     rd,
+		header: header,
+		gcm:    gcm,
+	}, nil
+}
+
+func (s *svexDecryptReader) Read(p []byte) (int, error) {
+	for len(s.cur) == 0 {
+		if s.eof {
+			return 0, io.EOF
+		}
+		if err := s.nextChunk(); err != nil {
+			return 0, err
+		}
+	}
+	n := copy(p, s.cur)
+	s.cur = s.cur[n:]
+	return n, nil
+}
+
+func (s *svexDecryptReader) nextChunk() error {
+	chunkIndex, err := s.rd.u32()
+	if err == io.EOF {
+		s.eof = true
+		if s.delivered != s.header.ArchiveByteCount {
+			return fmt.Errorf("archive truncated: read %d bytes, header expected %d", s.delivered, s.header.ArchiveByteCount)
+		}
+		return io.EOF
+	}
+	if err != nil {
+		return err
+	}
+	if chunkIndex != s.expectedChunk {
+		return fmt.Errorf("chunk out of order: got %d want %d", chunkIndex, s.expectedChunk)
+	}
+	plaintextLen, err := s.rd.u64()
+	if err != nil {
+		return err
+	}
+	if plaintextLen > maxCiphertextBytes {
+		return fmt.Errorf("chunk %d: plaintext length %d exceeds limit", chunkIndex, plaintextLen)
+	}
+	ciphertextLen, err := s.rd.u64()
+	if err != nil {
+		return err
+	}
+	if ciphertextLen > maxCiphertextBytes || ciphertextLen != plaintextLen {
+		return fmt.Errorf("chunk %d: ciphertext length %d invalid (plaintext %d)", chunkIndex, ciphertextLen, plaintextLen)
+	}
+	if s.delivered+int64(plaintextLen) > s.header.ArchiveByteCount {
+		return fmt.Errorf("archive exceeds declared byte count %d", s.header.ArchiveByteCount)
+	}
+	nonceLen, err := s.rd.u32()
+	if err != nil {
+		return err
+	}
+	if int(nonceLen) != s.gcm.NonceSize() {
+		return fmt.Errorf("chunk %d: invalid nonce length %d", chunkIndex, nonceLen)
+	}
+	nonce, err := s.rd.full(int(nonceLen))
+	if err != nil {
+		return err
+	}
+	tagLen, err := s.rd.u32()
+	if err != nil {
+		return err
+	}
+	if int(tagLen) != s.gcm.Overhead() {
+		return fmt.Errorf("chunk %d: invalid tag length %d", chunkIndex, tagLen)
+	}
+
+	needed := int(ciphertextLen) + int(tagLen)
+	if cap(s.sealedBuf) < needed {
+		s.sealedBuf = make([]byte, needed)
+	}
+	sealed := s.sealedBuf[:needed]
+	// File layout writes tag before ciphertext; Go's GCM expects ciphertext||tag.
+	if _, err := io.ReadFull(s.rd.r, sealed[int(ciphertextLen):needed]); err != nil {
+		return err
+	}
+	if _, err := io.ReadFull(s.rd.r, sealed[:int(ciphertextLen)]); err != nil {
+		return err
+	}
+
+	aad := []byte(fmt.Sprintf("SVEX-v2|%d|%d|%d|%d",
+		s.header.PartIndex, s.header.TotalParts, chunkIndex, s.header.ArchiveByteCount))
+
+	plaintext, err := s.gcm.Open(sealed[:0], nonce, sealed, aad)
+	if err != nil {
+		if chunkIndex == 0 {
+			return ErrWrongPassword
+		}
+		return fmt.Errorf("chunk %d: authentication failed (corrupted backup file)", chunkIndex)
+	}
+	if uint64(len(plaintext)) != plaintextLen {
+		return fmt.Errorf("chunk %d: decrypted length %d != declared %d", chunkIndex, len(plaintext), plaintextLen)
+	}
+	s.delivered += int64(len(plaintext))
+	s.expectedChunk++
+	s.cur = plaintext
+	return nil
+}
+
+// decryptVaultToArchive reads a .vault file, derives the key from the password,
+// AES-GCM-decrypts every chunk and writes the reconstructed SVAR archive to
+// archivePath. Kept for unit tests that exercise the SVAR layer directly.
+func decryptVaultToArchive(vaultPath, password, archivePath string) (*vaultHeader, error) {
+	in, err := os.Open(vaultPath)
+	if err != nil {
+		return nil, err
+	}
+	defer in.Close()
+
+	stream, err := openVaultStream(in, password)
+	if err != nil {
+		return nil, err
+	}
+
 	out, err := os.OpenFile(archivePath, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
 	if err != nil {
 		return nil, err
 	}
-	defer out.Close()
 	bw := bufio.NewWriterSize(out, 1<<20)
-
-	var written int64
-	expectedChunk := uint32(0)
-	for {
-		chunkIndex, err := rd.u32()
-		if err == io.EOF {
-			break // clean end of chunk stream
-		}
-		if err != nil {
-			return nil, err
-		}
-		if chunkIndex != expectedChunk {
-			return nil, fmt.Errorf("chunk out of order: got %d want %d", chunkIndex, expectedChunk)
-		}
-		plaintextLen, err := rd.u64()
-		if err != nil {
-			return nil, err
-		}
-		if plaintextLen > maxCiphertextBytes {
-			return nil, fmt.Errorf("chunk %d: plaintext length %d exceeds limit", chunkIndex, plaintextLen)
-		}
-		ciphertextLen, err := rd.u64()
-		if err != nil {
-			return nil, err
-		}
-		if ciphertextLen > maxCiphertextBytes {
-			return nil, fmt.Errorf("chunk %d: ciphertext length %d exceeds limit", chunkIndex, ciphertextLen)
-		}
-		nonceLen, err := rd.u32()
-		if err != nil {
-			return nil, err
-		}
-		if int(nonceLen) != gcm.NonceSize() {
-			return nil, fmt.Errorf("chunk %d: invalid nonce length %d", chunkIndex, nonceLen)
-		}
-		nonce, err := rd.full(int(nonceLen))
-		if err != nil {
-			return nil, err
-		}
-		tagLen, err := rd.u32()
-		if err != nil {
-			return nil, err
-		}
-		if int(tagLen) != gcm.Overhead() {
-			return nil, fmt.Errorf("chunk %d: invalid tag length %d", chunkIndex, tagLen)
-		}
-		tag, err := rd.full(int(tagLen))
-		if err != nil {
-			return nil, err
-		}
-		ciphertext, err := rd.full(int(ciphertextLen))
-		if err != nil {
-			return nil, err
-		}
-
-		// Go's GCM wants the tag appended to the ciphertext.
-		sealed := append(ciphertext, tag...)
-		aad := []byte(fmt.Sprintf("SVEX-v2|%d|%d|%d|%d",
-			header.PartIndex, header.TotalParts, int(chunkIndex), header.ArchiveByteCount))
-
-		plaintext, err := gcm.Open(nil, nonce, sealed, aad)
-		if err != nil {
-			return nil, ErrWrongPassword
-		}
-		if uint64(len(plaintext)) != plaintextLen {
-			return nil, fmt.Errorf("chunk %d: decrypted length %d != declared %d", chunkIndex, len(plaintext), plaintextLen)
-		}
-		if written+int64(len(plaintext)) > header.ArchiveByteCount {
-			return nil, fmt.Errorf("archive exceeds declared byte count %d", header.ArchiveByteCount)
-		}
-		if _, err := bw.Write(plaintext); err != nil {
-			return nil, err
-		}
-		written += int64(len(plaintext))
-		expectedChunk++
-	}
-
-	if err := bw.Flush(); err != nil {
+	if _, err := io.Copy(bw, stream); err != nil {
+		out.Close()
 		return nil, err
 	}
-	if written != header.ArchiveByteCount {
-		return nil, fmt.Errorf("archive truncated: wrote %d bytes, header expected %d", written, header.ArchiveByteCount)
+	if err := bw.Flush(); err != nil {
+		out.Close()
+		return nil, err
 	}
+	if err := out.Close(); err != nil {
+		return nil, err
+	}
+	header := stream.header
 	return &header, nil
+}
+
+// extractVault streams a .vault file directly into outDir (or parses only its
+// manifest in listOnly mode) without writing a temporary plaintext archive.
+func extractVault(vaultPath, password, outDir string, listOnly bool, naming *namer) (*vaultHeader, []extractedFile, *manifest, error) {
+	in, err := os.Open(vaultPath)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	defer in.Close()
+
+	stream, err := openVaultStream(in, password)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	extracted, man, err := extractArchiveReader(stream, outDir, listOnly, naming)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	header := stream.header
+	return &header, extracted, man, nil
 }
 
 // extractedFile records one media file written to disk.
@@ -327,17 +398,22 @@ type extractedFile struct {
 	InTrash   bool
 }
 
-// extractArchive parses a decrypted SVAR archive, reconstructs each media blob
-// (decompressing LZFSE chunks as needed) and writes the files into outDir.
-// When listOnly is true it parses the manifest and blob headers but writes
-// nothing. namer maps a blob to its on-disk destination path.
+// extractArchive parses a decrypted SVAR archive file on disk.
 func extractArchive(archivePath, outDir string, listOnly bool, naming *namer) ([]extractedFile, *manifest, error) {
 	f, err := os.Open(archivePath)
 	if err != nil {
 		return nil, nil, err
 	}
 	defer f.Close()
-	rd := newReader(f)
+	return extractArchiveReader(f, outDir, listOnly, naming)
+}
+
+// extractArchiveReader parses a decrypted SVAR archive stream, reconstructs each
+// media blob (decompressing LZFSE chunks as needed) and writes files into outDir.
+// When listOnly is true it returns immediately after decoding the manifest without
+// decompressing any media payloads.
+func extractArchiveReader(src io.Reader, outDir string, listOnly bool, naming *namer) ([]extractedFile, *manifest, error) {
+	rd := newReader(src)
 
 	magic, err := rd.full(len(archiveMagic))
 	if err != nil {
@@ -370,6 +446,18 @@ func extractArchive(archivePath, outDir string, listOnly bool, naming *namer) ([
 		return nil, nil, fmt.Errorf("decode manifest: %w", err)
 	}
 
+	blobCount, err := rd.u32()
+	if err != nil {
+		return nil, nil, err
+	}
+	if uint64(blobCount) != uint64(len(man.BlobEntries)) {
+		return nil, nil, fmt.Errorf("blob count %d does not match manifest entries %d", blobCount, len(man.BlobEntries))
+	}
+
+	if listOnly {
+		return nil, &man, nil
+	}
+
 	// Map each blob path to its richer item record for friendly filenames.
 	itemByPath := make(map[string]manifestItem, len(man.Items))
 	itemByCompanionPath := make(map[string]manifestItem)
@@ -387,31 +475,22 @@ func extractArchive(archivePath, outDir string, listOnly bool, naming *namer) ([
 	}
 	destByItemPath := make(map[string]string, len(man.Items))
 
-	blobCount, err := rd.u32()
-	if err != nil {
-		return nil, nil, err
-	}
-	if int(blobCount) != len(man.BlobEntries) {
-		return nil, nil, fmt.Errorf("blob count %d does not match manifest entries %d", blobCount, len(man.BlobEntries))
-	}
-
 	if naming == nil {
 		naming = newNamer(outDir)
 	}
 
-	var root *os.Root
-	if !listOnly {
-		if err := os.MkdirAll(outDir, 0o700); err != nil {
-			return nil, nil, err
-		}
-		root, err = os.OpenRoot(outDir)
-		if err != nil {
-			return nil, nil, err
-		}
-		defer root.Close()
+	if err := os.MkdirAll(outDir, 0o700); err != nil {
+		return nil, nil, err
 	}
+	root, err := os.OpenRoot(outDir)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer root.Close()
 
 	var results []extractedFile
+	var payloadBuf []byte
+	var decodeBuf []byte
 
 	for i := uint32(0); i < blobCount; i++ {
 		pathLen, err := rd.u32()
@@ -439,6 +518,14 @@ func extractArchive(archivePath, outDir string, listOnly bool, naming *namer) ([
 			return nil, nil, fmt.Errorf("blob %q byte count %d overflows int64", relativePath, expectedBytesU)
 		}
 		expectedBytes := int64(expectedBytesU)
+		manifestEntry := man.BlobEntries[i]
+		expectedDomain := manifestEntry.SourceDomain
+		if expectedDomain == 0 {
+			expectedDomain = domainMedia
+		}
+		if manifestEntry.RelativePath != relativePath || expectedDomain != domain || manifestEntry.ByteCount != expectedBytes {
+			return nil, nil, fmt.Errorf("blob %d header mismatch against manifest (%q)", i, relativePath)
+		}
 		var dest string
 		var inTrash bool
 		switch domain {
@@ -453,37 +540,28 @@ func extractArchive(archivePath, outDir string, listOnly bool, naming *namer) ([
 			return nil, nil, fmt.Errorf("unsupported blob domain %d for %q", domain, relativePath)
 		}
 
-		var w *bufio.Writer
-		var out *os.File
-		var relDest string
-		if !listOnly {
-			out, dest, relDest, err = openUniqueFileInRoot(root, outDir, naming, dest)
-			if err != nil {
-				return nil, nil, err
-			}
-			w = bufio.NewWriterSize(out, 1<<20)
+		out, dest, relDest, err := openUniqueFileInRoot(root, outDir, naming, dest)
+		if err != nil {
+			return nil, nil, err
 		}
+		w := bufio.NewWriterSize(out, 1<<20)
 		if domain == domainMedia {
 			destByItemPath[relativePath] = dest
 		}
 
-		if err := readBlobChunks(rd, expectedBytes, w); err != nil {
-			if out != nil {
-				out.Close()
-				root.Remove(relDest)
-			}
+		if err := readBlobChunks(rd, expectedBytes, w, &payloadBuf, &decodeBuf); err != nil {
+			out.Close()
+			root.Remove(relDest)
 			return nil, nil, fmt.Errorf("%s: %w", relativePath, err)
 		}
 
-		if !listOnly {
-			if err := w.Flush(); err != nil {
-				out.Close()
-				root.Remove(relDest)
-				return nil, nil, err
-			}
-			if err := out.Close(); err != nil {
-				return nil, nil, err
-			}
+		if err := w.Flush(); err != nil {
+			out.Close()
+			root.Remove(relDest)
+			return nil, nil, err
+		}
+		if err := out.Close(); err != nil {
+			return nil, nil, err
 		}
 		results = append(results, extractedFile{Path: dest, ByteCount: expectedBytes, InTrash: inTrash})
 	}
@@ -531,7 +609,7 @@ func openUniqueFileInRoot(root *os.Root, outDir string, naming *namer, initialDe
 // readBlobChunks consumes codec-prefixed chunks until expectedBytes of plaintext
 // have been produced, writing the plaintext to w (or discarding it when w is nil
 // for list-only mode).
-func readBlobChunks(rd *reader, expectedBytes int64, w io.Writer) error {
+func readBlobChunks(rd *reader, expectedBytes int64, w io.Writer, payloadBuf *[]byte, decodeBuf *[]byte) error {
 	var remaining = expectedBytes
 	for remaining > 0 {
 		codec, err := rd.u8()
@@ -552,8 +630,11 @@ func readBlobChunks(rd *reader, expectedBytes int64, w io.Writer) error {
 		if payloadLen == 0 || payloadLen > maxPlaintextChunk {
 			return fmt.Errorf("invalid chunk payload length %d", payloadLen)
 		}
-		payload, err := rd.full(int(payloadLen))
-		if err != nil {
+		if cap(*payloadBuf) < int(payloadLen) {
+			*payloadBuf = make([]byte, payloadLen)
+		}
+		payload := (*payloadBuf)[:payloadLen]
+		if _, err := io.ReadFull(rd.r, payload); err != nil {
 			return err
 		}
 
@@ -565,7 +646,11 @@ func readBlobChunks(rd *reader, expectedBytes int64, w io.Writer) error {
 			}
 			chunk = payload
 		case codecLZFSE:
-			buf := make([]byte, int(plaintextLen)+1)
+			needed := int(plaintextLen) + 1
+			if cap(*decodeBuf) < needed {
+				*decodeBuf = make([]byte, needed)
+			}
+			buf := (*decodeBuf)[:needed]
 			n := lzfse.DecodeBufferInto(payload, buf)
 			if n != int(plaintextLen) {
 				return fmt.Errorf("LZFSE decode produced %d bytes, expected %d", n, plaintextLen)

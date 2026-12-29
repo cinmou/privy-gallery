@@ -6,6 +6,7 @@ struct MembershipCenterView: View {
     @ObservedObject private var subscriptionManager = SubscriptionManager.shared
     @ObservedObject private var storeKitManager = StoreKitManager.shared
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     
     @State private var isPressing = false
     @State private var rotationAngle: Double = 0
@@ -158,7 +159,6 @@ struct MembershipCenterView: View {
                 Button {
                     Task {
                         await storeKitManager.restorePurchases()
-                        subscriptionManager.refreshFromStore()
                     }
                 } label: {
                     HStack(spacing: 6) {
@@ -251,6 +251,12 @@ struct MembershipCenterView: View {
     }
 
     private func startCelebrationAnimation(resetRotation: Bool) {
+        guard subscriptionManager.currentTier == .fullMember, !reduceMotion else {
+            withAnimation(nil) {
+                celebrationRotation = 0
+            }
+            return
+        }
         if resetRotation {
             celebrationRotation = 0
         }
@@ -333,7 +339,6 @@ struct MembershipCenterView: View {
             Button {
                 Task {
                     await storeKitManager.purchase(kind)
-                    subscriptionManager.refreshFromStore()
                 }
             } label: {
                 HStack {

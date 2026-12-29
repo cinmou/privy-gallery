@@ -664,7 +664,9 @@ class StoreKitManager: ObservableObject {
     }
 
     func activate() {
-        loadProducts()
+        if products.isEmpty {
+            loadProducts()
+        }
         SubscriptionManager.shared.refreshFromStore()
     }
 
@@ -672,7 +674,8 @@ class StoreKitManager: ObservableObject {
         updatesTask?.cancel()
     }
 
-    func loadProducts() {
+    func loadProducts(force: Bool = false) {
+        guard !isLoadingProducts, force || products.isEmpty else { return }
         isLoadingProducts = true
         Task {
             do {
@@ -695,6 +698,7 @@ class StoreKitManager: ObservableObject {
     }
 
     func purchase(_ kind: MembershipProductKind) async {
+        guard purchasingProductID == nil else { return }
         guard let product = product(for: kind) else {
             currentNotice = PurchaseNotice(
                 title: String(localized: "提示"),
@@ -712,10 +716,12 @@ class StoreKitManager: ObservableObject {
                 }
                 await transaction.finish()
                 await SubscriptionManager.shared.refreshEntitlements()
-                currentNotice = PurchaseNotice(
-                    title: String(localized: "购买成功"),
-                    message: String(localized: "感谢你的支持，所有权益已解锁。")
-                )
+                if SubscriptionManager.shared.currentTier == .fullMember {
+                    currentNotice = PurchaseNotice(
+                        title: String(localized: "购买成功"),
+                        message: String(localized: "感谢你的支持，所有权益已解锁。")
+                    )
+                }
             case .success(.unverified):
                 currentNotice = PurchaseNotice(
                     title: String(localized: "购买待确认"),

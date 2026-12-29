@@ -394,17 +394,6 @@ final class MediaThumbnailService {
             return nil
         }
 
-        if let task = inFlightTask(for: cacheKey) {
-            #if DEBUG
-            MediaPerformanceLog.recordInFlightReuse()
-            #endif
-            return await task.value
-        }
-
-        #if DEBUG
-        MediaPerformanceLog.recordThumbnailMemoryMiss()
-        #endif
-
         let scale = UIScreen.main.scale
         let generation = currentCacheGeneration()
         let request = ThumbnailGenerationRequest(
@@ -415,43 +404,35 @@ final class MediaThumbnailService {
             space: item.space
         )
         let cacheKeyString = cacheKey as String
-        let task: Task<UIImage?, Never> = Task.detached(priority: priority) { [self] in
-            let result: UIImage?? = await generationLimiter.schedule(priority: priority) { [self] in
-                let detachedCacheKey = cacheKeyString as NSString
-                return await generateThumbnail(
-                    for: request,
-                    size: size,
-                    cacheKey: detachedCacheKey,
-                    scale: scale,
-                    generation: generation
-                )
+        let (task, reused): (Task<UIImage?, Never>, Bool) = acquireOrCreateInFlightTask(
+            for: cacheKey,
+            expectedGeneration: generation
+        ) {
+            Task.detached(priority: priority) { [self] in
+                defer {
+                    self.removeInFlightTask(for: cacheKeyString as NSString, expectedGeneration: generation)
+                }
+                let result: UIImage?? = await generationLimiter.schedule(priority: priority) { [self] in
+                    let detachedCacheKey = cacheKeyString as NSString
+                    return await generateThumbnail(
+                        for: request,
+                        size: size,
+                        cacheKey: detachedCacheKey,
+                        scale: scale,
+                        generation: generation
+                    )
+                }
+                return result ?? nil
             }
-            return result ?? nil
         }
-        setInFlightTask(task, for: cacheKey, expectedGeneration: generation)
-        let image = await task.value
-        removeInFlightTask(for: cacheKey, expectedGeneration: generation)
-        return image
-    }
-
-    func previewImage(for item: VaultItem) -> UIImage? {
-        guard VaultFileStorageService.shared.fileExists(at: item.relativePath) else {
-            return nil
+        #if DEBUG
+        if reused {
+            MediaPerformanceLog.recordInFlightReuse()
+        } else {
+            MediaPerformanceLog.recordThumbnailMemoryMiss()
         }
-
-        guard let fileURL = try? VaultFileStorageService.shared.decryptedTemporaryURL(
-            for: item.relativePath,
-            originalFilename: item.originalFilename,
-            space: item.space
-        ) else {
-            return nil
-        }
-
-        if let image = UIImage(contentsOfFile: fileURL.path(percentEncoded: false)) {
-            return image
-        }
-
-        return nil
+        #endif
+        return await task.value
     }
 
     func clearCache() {
@@ -483,6 +464,8 @@ final class MediaThumbnailService {
         try? fileManager.removeItem(at: thumbnailDirectory.appendingPathComponent("\(itemID.uuidString).jpg"))
     }
 
+    nonisolated private static let maxThumbnailPixelDimension: CGFloat = 360
+
     nonisolated private func storeThumbnail(
         _ image: UIImage,
         for request: ThumbnailGenerationRequest,
@@ -492,11 +475,11 @@ final class MediaThumbnailService {
         guard !Task.isCancelled, currentCacheGeneration() == generation else {
             return nil
         }
-        let compressed = compressedThumbnail(from: image) ?? image
+        let prepared = normalizedThumbnail(from: image)
         guard !Task.isCancelled, currentCacheGeneration() == generation else {
             return nil
         }
-        setCachedImage(compressed, for: cacheKey)
+        setCachedImage(prepared, for: cacheKey)
         if currentCacheGeneration() != generation {
             cache.removeObject(forKey: cacheKey)
             cacheOrderQueue.sync {
@@ -504,32 +487,29 @@ final class MediaThumbnailService {
             }
             return nil
         }
-        persistThumbnailToDisk(compressed, for: request, generation: generation)
-        return compressed
+        persistThumbnailToDisk(prepared, for: request, generation: generation)
+        return prepared
     }
 
-    nonisolated private func compressedThumbnail(from image: UIImage) -> UIImage? {
-        // A larger raster keeps the library looking crisp on modern devices
-        // without falling back to full-size media for grid cells.
-        let maxDimension: CGFloat = 360
-        let size = image.size
-        guard size.width > 0, size.height > 0 else { return image }
+    nonisolated private func normalizedThumbnail(from image: UIImage) -> UIImage {
+        let maxDimension = Self.maxThumbnailPixelDimension
+        let pixelWidth = image.size.width * image.scale
+        let pixelHeight = image.size.height * image.scale
+        guard pixelWidth > 0, pixelHeight > 0 else { return image }
+        if max(pixelWidth, pixelHeight) <= maxDimension, image.scale == 1 {
+            return image
+        }
 
-        let scale = min(maxDimension / size.width, maxDimension / size.height, 1)
-        let targetSize = CGSize(width: floor(size.width * scale), height: floor(size.height * scale))
+        let scale = min(maxDimension / pixelWidth, maxDimension / pixelHeight, 1)
+        let targetSize = CGSize(width: max(1, floor(pixelWidth * scale)), height: max(1, floor(pixelHeight * scale)))
 
         let format = UIGraphicsImageRendererFormat.default()
         format.scale = 1
+        format.opaque = true
         let renderer = UIGraphicsImageRenderer(size: targetSize, format: format)
-        let resized = renderer.image { _ in
+        return renderer.image { _ in
             image.draw(in: CGRect(origin: .zero, size: targetSize))
         }
-
-        guard let data = resized.jpegData(compressionQuality: 0.68),
-              let compressed = UIImage(data: data) else {
-            return resized
-        }
-        return compressed
     }
 
     nonisolated private func diskCachedThumbnail(
@@ -618,10 +598,11 @@ final class MediaThumbnailService {
             MediaPerformanceLog.recordDownsample(durationMS: (CFAbsoluteTimeGetCurrent() - start) * 1000)
             #endif
         }
-        let maxPixelSize = max(size.width, size.height) * scale
+        let maxPixelSize = min(max(size.width, size.height) * scale, Self.maxThumbnailPixelDimension)
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
             kCGImageSourceThumbnailMaxPixelSize: maxPixelSize
         ]
 
@@ -643,10 +624,8 @@ final class MediaThumbnailService {
         let asset = AVURLAsset(url: fileURL)
         let generator = AVAssetImageGenerator(asset: asset)
         generator.appliesPreferredTrackTransform = true
-        generator.maximumSize = CGSize(
-            width: size.width * scale,
-            height: size.height * scale
-        )
+        let targetDimension = min(max(size.width, size.height) * scale, Self.maxThumbnailPixelDimension)
+        generator.maximumSize = CGSize(width: targetDimension, height: targetDimension)
 
         let cgImage: CGImage? = await withCheckedContinuation { continuation in
             generator.generateCGImageAsynchronously(for: .zero) { image, _, _ in
@@ -663,12 +642,7 @@ final class MediaThumbnailService {
     }
 
     nonisolated private func cachedImage(for key: NSString) -> UIImage? {
-        guard let image = cache.object(forKey: key) else { return nil }
-        cacheOrderQueue.sync {
-            cacheInsertionOrder.removeAll { $0 == key }
-            cacheInsertionOrder.append(key)
-        }
-        return image
+        cache.object(forKey: key)
     }
 
     nonisolated private func setCachedImage(_ image: UIImage, for key: NSString) {
@@ -692,27 +666,28 @@ final class MediaThumbnailService {
         return cacheGeneration
     }
 
-    private func inFlightTask(for key: NSString) -> Task<UIImage?, Never>? {
+    private func acquireOrCreateInFlightTask(
+        for key: NSString,
+        expectedGeneration: Int,
+        create: () -> Task<UIImage?, Never>
+    ) -> (Task<UIImage?, Never>, Bool) {
         inFlightLock.lock()
-        defer { inFlightLock.unlock() }
-        return inFlightTasks[key]
-    }
-
-    private func setInFlightTask(_ task: Task<UIImage?, Never>, for key: NSString, expectedGeneration: Int) {
-        var shouldCancel = false
-        inFlightLock.lock()
+        if let existing = inFlightTasks[key] {
+            inFlightLock.unlock()
+            return (existing, true)
+        }
+        let task = create()
         if cacheGeneration == expectedGeneration {
             inFlightTasks[key] = task
+            inFlightLock.unlock()
         } else {
-            shouldCancel = true
-        }
-        inFlightLock.unlock()
-        if shouldCancel {
+            inFlightLock.unlock()
             task.cancel()
         }
+        return (task, false)
     }
 
-    private func removeInFlightTask(for key: NSString, expectedGeneration: Int) {
+    nonisolated private func removeInFlightTask(for key: NSString, expectedGeneration: Int) {
         inFlightLock.lock()
         if cacheGeneration == expectedGeneration {
             inFlightTasks.removeValue(forKey: key)
@@ -900,8 +875,15 @@ final class MediaThumbnailService {
 }
 
 actor ThumbnailGenerationLimiter {
+    private struct Waiter {
+        let id: UUID
+        let rank: Int
+        let continuation: CheckedContinuation<Bool, Never>
+    }
+
     private let maxConcurrentOperations: Int
     private var currentOperations = 0
+    private var waiters: [Waiter] = []
 
     init(maxConcurrentOperations: Int) {
         self.maxConcurrentOperations = max(1, maxConcurrentOperations)
@@ -926,33 +908,59 @@ actor ThumbnailGenerationLimiter {
     }
 
     private func acquirePermit(priority: TaskPriority) async -> Bool {
-        let sleepNanoseconds = Self.pollIntervalNanoseconds(for: priority)
-        while !Task.isCancelled {
-            if currentOperations < maxConcurrentOperations {
-                currentOperations += 1
-                return true
-            }
-            try? await Task.sleep(nanoseconds: sleepNanoseconds)
+        guard !Task.isCancelled else { return false }
+        if currentOperations < maxConcurrentOperations {
+            currentOperations += 1
+            return true
         }
-        return false
+
+        let waiterID = UUID()
+        let rank = Self.priorityRank(for: priority)
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                if Task.isCancelled {
+                    continuation.resume(returning: false)
+                    return
+                }
+                if currentOperations < maxConcurrentOperations {
+                    currentOperations += 1
+                    continuation.resume(returning: true)
+                    return
+                }
+                let waiter = Waiter(id: waiterID, rank: rank, continuation: continuation)
+                if let insertIndex = waiters.firstIndex(where: { $0.rank < rank }) {
+                    waiters.insert(waiter, at: insertIndex)
+                } else {
+                    waiters.append(waiter)
+                }
+            }
+        } onCancel: {
+            Task { await self.cancelWaiter(id: waiterID) }
+        }
+    }
+
+    private func cancelWaiter(id: UUID) {
+        guard let index = waiters.firstIndex(where: { $0.id == id }) else { return }
+        let waiter = waiters.remove(at: index)
+        waiter.continuation.resume(returning: false)
     }
 
     private func releasePermit() {
+        while !waiters.isEmpty {
+            let next = waiters.removeFirst()
+            next.continuation.resume(returning: true)
+            return
+        }
         currentOperations = max(0, currentOperations - 1)
     }
 
-    private static func pollIntervalNanoseconds(for priority: TaskPriority) -> UInt64 {
+    private static func priorityRank(for priority: TaskPriority) -> Int {
         switch priority {
-        case .high, .userInitiated:
-            return 5_000_000
-        case .medium:
-            return 10_000_000
-        case .low, .utility:
-            return 20_000_000
-        case .background:
-            return 30_000_000
-        default:
-            return 15_000_000
+        case .high, .userInitiated: return 3
+        case .medium: return 2
+        case .low, .utility: return 1
+        case .background: return 0
+        default: return 1
         }
     }
 }

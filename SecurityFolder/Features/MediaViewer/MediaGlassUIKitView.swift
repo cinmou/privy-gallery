@@ -1,7 +1,6 @@
 import UIKit
 
 final class MediaGlassContainerView: UIView {
-    private let nativeParamsView: UIView?
     private let nativeView: UIVisualEffectView?
     private let legacyContentView: UIView?
 
@@ -13,20 +12,15 @@ final class MediaGlassContainerView: UIView {
         if #available(iOS 26.0, *) {
             let effect = UIGlassContainerEffect()
             effect.spacing = spacing
-            let nativeView = UIVisualEffectView(effect: effect)
-            let nativeParamsView = UIView()
-            nativeParamsView.addSubview(nativeView)
-            self.nativeView = nativeView
-            self.nativeParamsView = nativeParamsView
+            self.nativeView = UIVisualEffectView(effect: effect)
             self.legacyContentView = nil
         } else {
             self.nativeView = nil
-            self.nativeParamsView = nil
             self.legacyContentView = UIView()
         }
         super.init(frame: .zero)
-        if let nativeParamsView {
-            addSubview(nativeParamsView)
+        if let nativeView {
+            addSubview(nativeView)
         } else if let legacyContentView {
             addSubview(legacyContentView)
         }
@@ -38,20 +32,18 @@ final class MediaGlassContainerView: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        nativeParamsView?.frame = bounds
         nativeView?.frame = bounds
         legacyContentView?.frame = bounds
     }
 }
 
 final class MediaGlassView: UIView {
-    enum TintStyle {
+    enum TintStyle: Equatable {
         case panel
         case clear
         case custom(UIColor)
     }
 
-    private let nativeParamsView: UIView?
     private let nativeView: UIVisualEffectView?
     private let legacyFill = UIView()
     private let legacyBorder = CAShapeLayer()
@@ -67,23 +59,19 @@ final class MediaGlassView: UIView {
     private var isDark = true
     private var tintStyle: TintStyle = .panel
     private var isInteractiveGlass = false
+    private var hasConfiguredEffect = false
 
     override init(frame: CGRect) {
         if #available(iOS 26.0, *) {
             let glassEffect = UIGlassEffect(style: .regular)
             glassEffect.isInteractive = false
-            let nativeView = UIVisualEffectView(effect: glassEffect)
-            let nativeParamsView = UIView()
-            nativeParamsView.addSubview(nativeView)
-            self.nativeView = nativeView
-            self.nativeParamsView = nativeParamsView
+            self.nativeView = UIVisualEffectView(effect: glassEffect)
         } else {
             self.nativeView = nil
-            self.nativeParamsView = nil
         }
         super.init(frame: frame)
-        if let nativeParamsView {
-            addSubview(nativeParamsView)
+        if let nativeView {
+            addSubview(nativeView)
         } else {
             layer.insertSublayer(legacyShadow, at: 0)
             addSubview(legacyFill)
@@ -100,20 +88,34 @@ final class MediaGlassView: UIView {
     }
 
     func update(cornerRadius: CGFloat, isDark: Bool = true, tintStyle: TintStyle = .panel, isInteractive: Bool = false) {
+        let radiusChanged = abs(self.cornerRadius - cornerRadius) > 0.01
+        let effectChanged = !hasConfiguredEffect || self.isDark != isDark || self.tintStyle != tintStyle || self.isInteractiveGlass != isInteractive
+        guard radiusChanged || effectChanged else { return }
+
         self.cornerRadius = cornerRadius
-        self.isDark = isDark
-        self.tintStyle = tintStyle
-        self.isInteractiveGlass = isInteractive
-        updateEffect()
-        setNeedsLayout()
+        if effectChanged {
+            self.isDark = isDark
+            self.tintStyle = tintStyle
+            self.isInteractiveGlass = isInteractive
+            hasConfiguredEffect = true
+            updateEffect()
+        }
+        if radiusChanged {
+            nativeView?.layer.cornerRadius = cornerRadius
+            if nativeView == nil {
+                setNeedsLayout()
+            }
+        }
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        nativeParamsView?.frame = bounds
-        nativeView?.frame = bounds
-        nativeView?.layer.cornerRadius = cornerRadius
-        nativeView?.layer.masksToBounds = true
+        if let nativeView {
+            nativeView.frame = bounds
+            nativeView.layer.cornerRadius = cornerRadius
+            nativeView.layer.masksToBounds = true
+            return
+        }
 
         legacyFill.frame = bounds
         legacyFill.layer.cornerRadius = cornerRadius

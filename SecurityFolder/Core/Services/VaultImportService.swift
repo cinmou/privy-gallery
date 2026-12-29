@@ -102,7 +102,7 @@ nonisolated struct VaultImportService: Sendable {
     private static let maxOuterChunkBytes = 32 * 1_024 * 1_024
     private static let maxBlobChunkBytes = 16 * 1_024 * 1_024
 
-    private var fileManager: FileManager { FileManager() }
+    private var fileManager: FileManager { .default }
     private let mediaStorage = VaultFileStorageService.shared
     private let metadataStore = EncryptedMetadataStore.shared
 
@@ -616,63 +616,69 @@ nonisolated struct VaultImportService: Sendable {
             : max(1, Int(clamping: chunkNumerator / Int64(importChunkSize)))
         while true {
             try Task.checkCancellation()
-            let chunkIndexData = try inputHandle.read(upToCount: MemoryLayout<UInt32>.size) ?? Data()
-            if chunkIndexData.isEmpty {
-                break
-            }
-            guard chunkIndexData.count == MemoryLayout<UInt32>.size else {
-                throw VaultImportError.invalidBackupFile
-            }
-            let chunkIndex = Int(chunkIndexData.withUnsafeBytes { $0.loadUnaligned(as: UInt32.self).bigEndian })
-            guard chunkIndex == expectedChunkIndex else {
-                throw VaultImportError.invalidBackupFile
-            }
-            guard let plaintextLength = Int(exactly: try readUInt64(from: inputHandle)),
-                  let ciphertextLength = Int(exactly: try readUInt64(from: inputHandle)),
-                  plaintextLength >= 0, plaintextLength <= importChunkSize else {
-                throw VaultImportError.invalidBackupFile
-            }
-            guard let nonceLength = Int(exactly: try readUInt32(from: inputHandle)),
-                  nonceLength > 0, nonceLength <= 64 else {
-                throw VaultImportError.invalidBackupFile
-            }
-            let nonceData = try readData(count: nonceLength, from: inputHandle)
-            guard let tagLength = Int(exactly: try readUInt32(from: inputHandle)),
-                  tagLength > 0, tagLength <= 64 else {
-                throw VaultImportError.invalidBackupFile
-            }
-            let tagData = try readData(count: tagLength, from: inputHandle)
-            guard ciphertextLength >= 0, ciphertextLength <= maxCiphertextBytes else {
-                throw VaultImportError.invalidBackupFile
-            }
-            let ciphertext = try readData(count: ciphertextLength, from: inputHandle)
+            let didProcessChunk = try autoreleasepool { () throws -> Bool in
+                let chunkIndexData = try inputHandle.read(upToCount: MemoryLayout<UInt32>.size) ?? Data()
+                if chunkIndexData.isEmpty {
+                    return false
+                }
+                guard chunkIndexData.count == MemoryLayout<UInt32>.size else {
+                    throw VaultImportError.invalidBackupFile
+                }
+                let chunkIndex = Int(chunkIndexData.withUnsafeBytes { $0.loadUnaligned(as: UInt32.self).bigEndian })
+                guard chunkIndex == expectedChunkIndex else {
+                    throw VaultImportError.invalidBackupFile
+                }
+                guard let plaintextLength = Int(exactly: try readUInt64(from: inputHandle)),
+                      let ciphertextLength = Int(exactly: try readUInt64(from: inputHandle)),
+                      plaintextLength >= 0, plaintextLength <= importChunkSize else {
+                    throw VaultImportError.invalidBackupFile
+                }
+                guard let nonceLength = Int(exactly: try readUInt32(from: inputHandle)),
+                      nonceLength > 0, nonceLength <= 64 else {
+                    throw VaultImportError.invalidBackupFile
+                }
+                let nonceData = try readData(count: nonceLength, from: inputHandle)
+                guard let tagLength = Int(exactly: try readUInt32(from: inputHandle)),
+                      tagLength > 0, tagLength <= 64 else {
+                    throw VaultImportError.invalidBackupFile
+                }
+                let tagData = try readData(count: tagLength, from: inputHandle)
+                guard ciphertextLength >= 0, ciphertextLength <= maxCiphertextBytes else {
+                    throw VaultImportError.invalidBackupFile
+                }
+                let ciphertext = try readData(count: ciphertextLength, from: inputHandle)
 
-            do {
-                let nonce = try AES.GCM.Nonce(data: nonceData)
-                let sealedBox = try AES.GCM.SealedBox(nonce: nonce, ciphertext: ciphertext, tag: tagData)
-                let aad = authenticatedData(for: header, chunkIndex: chunkIndex)
-                let plaintext = try AES.GCM.open(sealedBox, using: importKey, authenticating: aad)
-                guard plaintext.count == plaintextLength else {
-                    throw VaultImportError.invalidBackupFile
+                do {
+                    let nonce = try AES.GCM.Nonce(data: nonceData)
+                    let sealedBox = try AES.GCM.SealedBox(nonce: nonce, ciphertext: ciphertext, tag: tagData)
+                    let aad = authenticatedData(for: header, chunkIndex: chunkIndex)
+                    let plaintext = try AES.GCM.open(sealedBox, using: importKey, authenticating: aad)
+                    guard plaintext.count == plaintextLength else {
+                        throw VaultImportError.invalidBackupFile
+                    }
+                    let (nextCompletedBytes, completedOverflow) = completedBytes.addingReportingOverflow(Int64(plaintext.count))
+                    guard !completedOverflow, nextCompletedBytes <= header.archiveByteCount else {
+                        throw VaultImportError.invalidBackupFile
+                    }
+                    try outputHandle.write(contentsOf: plaintext)
+                    completedBytes = nextCompletedBytes
+                    expectedChunkIndex += 1
+                    #if DEBUG
+                    VaultTransferLog.mark(
+                        "import.decrypt.chunk",
+                        "index=\(expectedChunkIndex) total=\(estimatedTotalChunks) bytes=\(completedBytes)/\(header.archiveByteCount)"
+                    )
+                    #endif
+                    onProgress?(completedBytes, max(header.archiveByteCount, 1), expectedChunkIndex, estimatedTotalChunks)
+                    return true
+                } catch let error as VaultImportError {
+                    throw error
+                } catch {
+                    throw VaultImportError.invalidPasswordOrCorruptedBackup
                 }
-                let (nextCompletedBytes, completedOverflow) = completedBytes.addingReportingOverflow(Int64(plaintext.count))
-                guard !completedOverflow, nextCompletedBytes <= header.archiveByteCount else {
-                    throw VaultImportError.invalidBackupFile
-                }
-                try outputHandle.write(contentsOf: plaintext)
-                completedBytes = nextCompletedBytes
-                expectedChunkIndex += 1
-                #if DEBUG
-                VaultTransferLog.mark(
-                    "import.decrypt.chunk",
-                    "index=\(expectedChunkIndex) total=\(estimatedTotalChunks) bytes=\(completedBytes)/\(header.archiveByteCount)"
-                )
-                #endif
-                onProgress?(completedBytes, max(header.archiveByteCount, 1), expectedChunkIndex, estimatedTotalChunks)
-            } catch let error as VaultImportError {
-                throw error
-            } catch {
-                throw VaultImportError.invalidPasswordOrCorruptedBackup
+            }
+            if !didProcessChunk {
+                break
             }
         }
 
@@ -857,23 +863,25 @@ nonisolated struct VaultImportService: Sendable {
         do {
             while remaining > 0 {
                 try Task.checkCancellation()
-                let codecRawValue = try readUInt8(from: handle)
-                guard let codec = VaultArchiveChunkCodec(rawValue: codecRawValue) else {
-                    throw VaultImportError.invalidBackupFile
+                try autoreleasepool {
+                    let codecRawValue = try readUInt8(from: handle)
+                    guard let codec = VaultArchiveChunkCodec(rawValue: codecRawValue) else {
+                        throw VaultImportError.invalidBackupFile
+                    }
+                    guard let plaintextLength = Int(exactly: try readUInt32(from: handle)),
+                          let payloadLength = Int(exactly: try readUInt32(from: handle)),
+                          plaintextLength > 0,
+                          plaintextLength <= Self.maxBlobChunkBytes,
+                          Int64(plaintextLength) <= remaining,
+                          payloadLength > 0,
+                          payloadLength <= Self.maxBlobChunkBytes else {
+                        throw VaultImportError.invalidBackupFile
+                    }
+                    let payload = try readData(count: payloadLength, from: handle)
+                    let chunk = try decompressedArchivePayload(payload, codec: codec, plaintextLength: plaintextLength)
+                    try writer.append(plaintextChunk: chunk)
+                    remaining -= Int64(chunk.count)
                 }
-                guard let plaintextLength = Int(exactly: try readUInt32(from: handle)),
-                      let payloadLength = Int(exactly: try readUInt32(from: handle)),
-                      plaintextLength > 0,
-                      plaintextLength <= Self.maxBlobChunkBytes,
-                      Int64(plaintextLength) <= remaining,
-                      payloadLength > 0,
-                      payloadLength <= Self.maxBlobChunkBytes else {
-                    throw VaultImportError.invalidBackupFile
-                }
-                let payload = try readData(count: payloadLength, from: handle)
-                let chunk = try decompressedArchivePayload(payload, codec: codec, plaintextLength: plaintextLength)
-                try writer.append(plaintextChunk: chunk)
-                remaining -= Int64(chunk.count)
             }
             guard remaining == 0 else {
                 throw VaultImportError.invalidBackupFile

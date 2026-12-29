@@ -21,11 +21,12 @@ struct AlbumCustomSortView: View {
     }
 
     var body: some View {
+        let currentItems = items
         NavigationStack {
             Group {
                 if isSecureAlbum {
                     List {
-                        ForEach(items) { item in
+                        ForEach(currentItems) { item in
                             MediaItemTileView(
                                 item: item,
                                 isSelected: false,
@@ -43,8 +44,8 @@ struct AlbumCustomSortView: View {
                 } else {
                     ScrollView {
                         LazyVGrid(columns: columns, spacing: 10) {
-                            ForEach(items) { item in
-                                reorderTile(for: item)
+                            ForEach(currentItems) { item in
+                                reorderTile(for: item, in: currentItems)
                             }
                         }
                         .padding(10)
@@ -63,7 +64,7 @@ struct AlbumCustomSortView: View {
         }
     }
 
-    private func reorderTile(for item: VaultItem) -> some View {
+    private func reorderTile(for item: VaultItem, in currentItems: [VaultItem]) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             MediaItemTileView(
                 item: item,
@@ -86,7 +87,7 @@ struct AlbumCustomSortView: View {
             of: [UTType.text],
             delegate: AlbumGridDropDelegate(
                 item: item,
-                items: items,
+                items: currentItems,
                 draggingItemID: $draggingItemID,
                 onMove: { from, to in
                     viewModel.moveItems(in: albumID, from: from, to: to)

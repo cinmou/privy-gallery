@@ -26,20 +26,86 @@ nonisolated enum DuplicateMediaScan {
         let companion: SHA256.Digest?
     }
 
+    private struct SizeBucketKey: Hashable {
+        let isLivePhoto: Bool
+        let primaryBytes: Int64
+        let companionBytes: Int64?
+    }
+
+    private static let maxNearPhotoBytes = 64 * 1024 * 1024
+
     static func scan(_ candidates: [Candidate], space: VaultSpaceKind, includeNearPhotos: Bool) throws -> Result {
         var matches: [Fingerprint: [UUID]] = [:]
         var order: [Fingerprint] = []
-        var photoPaths: [Fingerprint: String] = [:]
+        var nearPhotoCandidates: [(fingerprint: Fingerprint, photo: NearDuplicatePhoto)] = []
         var skippedCount = 0
 
         #if DEBUG
         print("[DuplicateScan] started count=\(candidates.count) nearPhotos=\(includeNearPhotos)")
         #endif
 
-        for candidate in candidates {
+        // For exact-only scans, files with a unique encrypted size cannot share identical plaintext.
+        // Note: SVLT adds fixed 9-byte header + 32 bytes per chunk, so identical plaintext always
+        // produces identical encrypted byteCount on disk.
+        let candidatesToHash: [Candidate]
+        if includeNearPhotos {
+            candidatesToHash = candidates
+        } else {
+            let storage = VaultFileStorageService.shared
+            var countBySize: [SizeBucketKey: Int] = [:]
+            var keyed: [(Candidate, SizeBucketKey?)] = []
+            keyed.reserveCapacity(candidates.count)
+            for candidate in candidates {
+                let primaryBytes = storage.byteCount(for: candidate.path)
+                guard primaryBytes > 0 else {
+                    keyed.append((candidate, nil))
+                    continue
+                }
+                let companionBytes: Int64?
+                if candidate.isLivePhoto {
+                    guard let companionPath = candidate.companionPath else {
+                        skippedCount += 1
+                        continue
+                    }
+                    companionBytes = storage.byteCount(for: companionPath)
+                } else {
+                    companionBytes = nil
+                }
+                let key = SizeBucketKey(
+                    isLivePhoto: candidate.isLivePhoto,
+                    primaryBytes: primaryBytes,
+                    companionBytes: companionBytes
+                )
+                countBySize[key, default: 0] += 1
+                keyed.append((candidate, key))
+            }
+            candidatesToHash = keyed.compactMap { candidate, key in
+                guard let key else { return candidate }
+                return (countBySize[key] ?? 0) > 1 ? candidate : nil
+            }
+        }
+
+        for candidate in candidatesToHash {
             try Task.checkCancellation()
             do {
-                let primary = try digest(path: candidate.path, space: space)
+                let primary: SHA256.Digest
+                var bufferedPhotoData: Data?
+                if includeNearPhotos, candidate.isPhoto, !candidate.isLivePhoto {
+                    let result = try digestAndOptionalBuffer(path: candidate.path, space: space, maxBufferBytes: maxNearPhotoBytes)
+                    primary = result.digest
+                    bufferedPhotoData = result.data
+                } else {
+                    primary = try digest(path: candidate.path, space: space)
+                }
+
+                defer {
+                    if var data = bufferedPhotoData {
+                        if !data.isEmpty { data.resetBytes(in: 0..<data.count) }
+                        data.removeAll(keepingCapacity: false)
+                        bufferedPhotoData = nil
+                    }
+                }
+
                 var companion: SHA256.Digest?
                 if candidate.isLivePhoto {
                     guard let path = candidate.companionPath else {
@@ -48,12 +114,30 @@ nonisolated enum DuplicateMediaScan {
                     }
                     companion = try digest(path: path, space: space)
                 }
+
                 let fingerprint = Fingerprint(primary: primary, companion: companion)
-                if matches[fingerprint] == nil {
+                let isFirstOccurrence = matches[fingerprint] == nil
+                if isFirstOccurrence {
                     order.append(fingerprint)
-                    if includeNearPhotos, candidate.isPhoto { photoPaths[fingerprint] = candidate.path }
                 }
                 matches[fingerprint, default: []].append(candidate.id)
+
+                if includeNearPhotos, candidate.isPhoto, !candidate.isLivePhoto, isFirstOccurrence {
+                    guard let photoData = bufferedPhotoData else {
+                        skippedCount += 1
+                        continue
+                    }
+                    do {
+                        let photo = try autoreleasepool {
+                            try NearDuplicatePhoto(data: photoData)
+                        }
+                        nearPhotoCandidates.append((fingerprint, photo))
+                    } catch is CancellationError {
+                        throw CancellationError()
+                    } catch {
+                        skippedCount += 1
+                    }
+                }
             } catch is CancellationError {
                 throw CancellationError()
             } catch VaultCryptoError.keyUnavailable {
@@ -64,48 +148,33 @@ nonisolated enum DuplicateMediaScan {
         }
 
         #if DEBUG
-        print("[DuplicateScan] exact pass complete, photo candidates=\(photoPaths.count)")
+        print("[DuplicateScan] exact pass complete, photo candidates=\(nearPhotoCandidates.count)")
         #endif
 
         var approximateGroups: [[(fingerprint: Fingerprint, photo: NearDuplicatePhoto)]] = []
-        for fingerprint in order {
-            guard let path = photoPaths[fingerprint] else { continue }
+        for entry in nearPhotoCandidates {
             try Task.checkCancellation()
-            do {
-                // ImageIO and Vision can retain autoreleased decode and inference
-                // buffers until the background scan returns.
-                let photo = try autoreleasepool {
-                    try loadPhoto(path: path, space: space)
-                }
-                var matchingGroup: Int?
-                for index in approximateGroups.indices {
+            var matchingGroup: Int?
+            for index in approximateGroups.indices {
+                try Task.checkCancellation()
+                var allMatch = true
+                for member in approximateGroups[index] {
                     try Task.checkCancellation()
-                    var allMatch = true
-                    for member in approximateGroups[index] {
-                        try Task.checkCancellation()
-                        if !member.photo.matches(photo) {
-                            allMatch = false
-                            break
-                        }
-                    }
-                    if allMatch {
-                        matchingGroup = index
+                    if !member.photo.matches(entry.photo) {
+                        allMatch = false
                         break
                     }
                 }
-
-                let candidate = (fingerprint, photo)
-                if let matchingGroup {
-                    approximateGroups[matchingGroup].append(candidate)
-                } else {
-                    approximateGroups.append([candidate])
+                if allMatch {
+                    matchingGroup = index
+                    break
                 }
-            } catch is CancellationError {
-                throw CancellationError()
-            } catch VaultCryptoError.keyUnavailable {
-                throw VaultCryptoError.keyUnavailable
-            } catch {
-                skippedCount += 1
+            }
+
+            if let matchingGroup {
+                approximateGroups[matchingGroup].append(entry)
+            } else {
+                approximateGroups.append([entry])
             }
         }
 
@@ -128,23 +197,28 @@ nonisolated enum DuplicateMediaScan {
         return Result(groups: exactMatches + nearMatches, exactGroups: exactGroups.map(\.ids), skippedCount: skippedCount)
     }
 
-    private static func loadPhoto(path: String, space: VaultSpaceKind) throws -> NearDuplicatePhoto {
+    private static func digestAndOptionalBuffer(
+        path: String,
+        space: VaultSpaceKind,
+        maxBufferBytes: Int
+    ) throws -> (digest: SHA256.Digest, data: Data?) {
         let url = VaultFileStorageService.shared.fileURL(for: path)
-        let maxBytes = 64 * 1024 * 1024
-        var data = Data()
-        defer {
-            if !data.isEmpty {
-                data.resetBytes(in: 0..<data.count)
-            }
-            data.removeAll(keepingCapacity: false)
-        }
+        var hash = SHA256()
+        var buffer: Data? = Data()
         try VaultCryptoService.shared.streamPlaintextChunks(fromEncryptedFileAt: url, space: space) { chunk in
             try Task.checkCancellation()
-            guard chunk.count <= maxBytes - data.count else { throw CocoaError(.fileReadTooLarge) }
-            data.append(chunk)
+            hash.update(data: chunk)
+            if var current = buffer {
+                if chunk.count <= maxBufferBytes - current.count {
+                    current.append(chunk)
+                    buffer = current
+                } else {
+                    if !current.isEmpty { current.resetBytes(in: 0..<current.count) }
+                    buffer = nil
+                }
+            }
         }
-        try Task.checkCancellation()
-        return try NearDuplicatePhoto(data: data)
+        return (hash.finalize(), buffer)
     }
 
     private static func digest(path: String, space: VaultSpaceKind) throws -> SHA256.Digest {

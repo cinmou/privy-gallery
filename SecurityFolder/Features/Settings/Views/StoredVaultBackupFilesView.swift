@@ -22,8 +22,8 @@ struct StoredVaultBackupFilesView: View {
     @State private var errorMessage: String?
 
     private let store = VaultBackupFileStore.shared
-    private let byteFormatter = ByteCountFormatter()
-    private let dateFormatter: DateFormatter = {
+    private static let byteFormatter = ByteCountFormatter()
+    private static let dateFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.dateStyle = .medium
         formatter.timeStyle = .short
@@ -145,7 +145,12 @@ struct StoredVaultBackupFilesView: View {
         .fileExporter(
             isPresented: Binding(
                 get: { sharePayload != nil },
-                set: { if !$0 { sharePayload = nil } }
+                set: {
+                    if !$0 {
+                        sharePayload = nil
+                        exportDocuments = []
+                    }
+                }
             ),
             documents: exportDocuments,
             contentType: .data
@@ -154,6 +159,7 @@ struct StoredVaultBackupFilesView: View {
                 errorMessage = error.localizedDescription
             }
             sharePayload = nil
+            exportDocuments = []
         }
         #else
         .nativeActivitySheet(item: $sharePayload) { payload in
@@ -245,8 +251,8 @@ struct StoredVaultBackupFilesView: View {
                     .truncationMode(.middle)
 
                 HStack(spacing: 10) {
-                    Text(byteFormatter.string(fromByteCount: file.byteCount))
-                    Text(dateFormatter.string(from: file.createdAt))
+                    Text(Self.byteFormatter.string(fromByteCount: file.byteCount))
+                    Text(Self.dateFormatter.string(from: file.createdAt))
                 }
                 .font(.footnote)
                 .foregroundStyle(.secondary)

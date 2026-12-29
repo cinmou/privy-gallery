@@ -17,36 +17,12 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/signal"
 	"path/filepath"
 	"sort"
 	"strings"
-	"sync"
-	"syscall"
 
 	"golang.org/x/term"
 )
-
-var (
-	activeTempArchiveMu   sync.Mutex
-	activeTempArchivePath string
-)
-
-func setActiveTempArchive(path string) {
-	activeTempArchiveMu.Lock()
-	activeTempArchivePath = path
-	activeTempArchiveMu.Unlock()
-}
-
-func cleanupActiveTempArchive() {
-	activeTempArchiveMu.Lock()
-	path := activeTempArchivePath
-	activeTempArchivePath = ""
-	activeTempArchiveMu.Unlock()
-	if path != "" {
-		_ = os.Remove(path)
-	}
-}
 
 func main() {
 	outDir := flag.String("o", "vault-unpacked", "output directory for extracted media")
@@ -92,14 +68,6 @@ func main() {
 		fatalf("password must not be empty")
 	}
 
-	sigCh := make(chan os.Signal, 1)
-	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
-	go func() {
-		<-sigCh
-		cleanupActiveTempArchive()
-		os.Exit(130)
-	}()
-
 	if !*listOnly {
 		if err := os.MkdirAll(*outDir, 0o700); err != nil {
 			fatalf("could not create output directory: %v", err)
@@ -140,26 +108,12 @@ func main() {
 
 // unpackOne decrypts a single .vault file and extracts (or lists) its media.
 func unpackOne(vaultPath, password, outDir string, listOnly bool, naming *namer) (int, int64, error) {
-	tmp, err := os.CreateTemp("", "vault-archive-*.tmp")
-	if err != nil {
-		return 0, 0, err
-	}
-	archivePath := tmp.Name()
-	tmp.Close()
-	setActiveTempArchive(archivePath)
-	defer cleanupActiveTempArchive()
-
-	header, err := decryptVaultToArchive(vaultPath, password, archivePath)
+	header, extracted, man, err := extractVault(vaultPath, password, outDir, listOnly, naming)
 	if err != nil {
 		return 0, 0, err
 	}
 	if header.TotalParts > 1 {
 		fmt.Printf("   part %d of %d\n", header.PartIndex+1, header.TotalParts)
-	}
-
-	extracted, man, err := extractArchive(archivePath, outDir, listOnly, naming)
-	if err != nil {
-		return 0, 0, err
 	}
 
 	if listOnly {

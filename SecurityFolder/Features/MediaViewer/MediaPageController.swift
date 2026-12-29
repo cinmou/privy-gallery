@@ -3,7 +3,7 @@ import Photos
 import PhotosUI
 import UIKit
 
-struct VideoPlaybackState {
+nonisolated struct VideoPlaybackState: Equatable, Sendable {
     var isPlaying = false
     var didFinish = false
     var currentTime: Double = 0
@@ -206,37 +206,69 @@ final class MediaPageController: UIViewController {
     }
 
     private func loadLivePhoto(for item: VaultItem) async throws -> PHLivePhoto {
-        let stillURL = try VaultFileStorageService.shared.decryptedTemporaryURL(
-            for: item.relativePath,
-            originalFilename: item.originalFilename,
-            space: item.space
-        )
+        let relativePath = item.relativePath
+        let originalFilename = item.originalFilename
+        let space = item.space
         guard let companionPath = item.livePhotoCompanionRelativePath else {
             throw MediaAssetError.unreadableImage
         }
-        let companionFilename = URL(fileURLWithPath: companionPath).lastPathComponent
-        let videoURL = try VaultFileStorageService.shared.decryptedTemporaryURL(
-            for: companionPath,
-            originalFilename: companionFilename,
-            space: item.space
-        )
-        return try await withCheckedThrowingContinuation { continuation in
-            var hasResumed = false
-            PHLivePhoto.request(
-                withResourceFileURLs: [stillURL, videoURL],
-                placeholderImage: nil,
-                targetSize: .zero,
-                contentMode: .aspectFit
-            ) { livePhoto, info in
-                guard !hasResumed else { return }
-                // Skip degraded placeholder; wait for the full-quality result.
-                if (info[PHLivePhotoInfoIsDegradedKey] as? Bool) == true { return }
-                hasResumed = true
-                if let livePhoto {
-                    continuation.resume(returning: livePhoto)
-                } else {
-                    continuation.resume(throwing: MediaAssetError.unreadableImage)
+        let (stillURL, videoURL) = try await Task.detached(priority: .userInitiated) {
+            try Task.checkCancellation()
+            let still = try VaultFileStorageService.shared.decryptedTemporaryURL(
+                for: relativePath,
+                originalFilename: originalFilename,
+                space: space
+            )
+            try Task.checkCancellation()
+            let companionFilename = URL(fileURLWithPath: companionPath).lastPathComponent
+            let video = try VaultFileStorageService.shared.decryptedTemporaryURL(
+                for: companionPath,
+                originalFilename: companionFilename,
+                space: space
+            )
+            return (still, video)
+        }.value
+        try Task.checkCancellation()
+
+        final class RequestHolder: @unchecked Sendable {
+            let lock = NSLock()
+            var requestID: PHLivePhotoRequestID?
+            var cancelled = false
+        }
+        let holder = RequestHolder()
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<PHLivePhoto, Error>) in
+                var hasResumed = false
+                let requestID = PHLivePhoto.request(
+                    withResourceFileURLs: [stillURL, videoURL],
+                    placeholderImage: nil,
+                    targetSize: .zero,
+                    contentMode: .aspectFit
+                ) { livePhoto, info in
+                    guard !hasResumed else { return }
+                    if (info[PHLivePhotoInfoIsDegradedKey] as? Bool) == true { return }
+                    hasResumed = true
+                    if let livePhoto {
+                        continuation.resume(returning: livePhoto)
+                    } else {
+                        continuation.resume(throwing: MediaAssetError.unreadableImage)
+                    }
                 }
+                holder.lock.lock()
+                let wasCancelled = holder.cancelled
+                holder.requestID = requestID
+                holder.lock.unlock()
+                if wasCancelled {
+                    PHLivePhoto.cancelRequest(withRequestID: requestID)
+                }
+            }
+        } onCancel: {
+            holder.lock.lock()
+            holder.cancelled = true
+            let id = holder.requestID
+            holder.lock.unlock()
+            if let id {
+                PHLivePhoto.cancelRequest(withRequestID: id)
             }
         }
     }
@@ -612,7 +644,11 @@ final class VideoPageController: UIViewController {
     private var isScrubbing = false
 
     private(set) var state = VideoPlaybackState() {
-        didSet { onPlaybackStateChanged?() }
+        didSet {
+            if state != oldValue {
+                onPlaybackStateChanged?()
+            }
+        }
     }
 
     deinit {
@@ -799,10 +835,15 @@ final class VideoPageController: UIViewController {
         state.isPlaying = false
     }
 
+    private var hasConfiguredAudioSession = false
+
     private func configureAudioSessionIfNeeded() {
         let session = AVAudioSession.sharedInstance()
-        try? session.setCategory(.playback, mode: .moviePlayback, options: [])
-        try? session.setActive(true)
+        if !hasConfiguredAudioSession || session.category != .playback || session.mode != .moviePlayback {
+            try? session.setCategory(.playback, mode: .moviePlayback, options: [])
+            try? session.setActive(true)
+            hasConfiguredAudioSession = true
+        }
     }
 
     private func addObservers() {
@@ -837,14 +878,26 @@ final class VideoPageController: UIViewController {
         }
         timeObserverToken = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.25, preferredTimescale: 600), queue: .main) { [weak self] time in
             guard let self else { return }
-            self.updateDuration()
-            self.updateBufferedTime()
-            guard !self.isScrubbing else { return }
-            self.state.currentTime = time.seconds.isFinite ? time.seconds : 0
-            self.state.isPlaying = player.timeControlStatus == .playing
-            self.state.playbackRate = Double(self.isFastForwarding ? (player.rate == 0 ? self.basePlaybackRate : player.rate) : self.basePlaybackRate)
-            if self.state.duration > 0, self.state.currentTime < self.state.duration - 0.2 {
-                self.state.didFinish = false
+            var nextState = self.state
+            if let duration = player.currentItem?.duration.seconds, duration.isFinite, duration > 0 {
+                nextState.duration = duration
+            }
+            if let range = player.currentItem?.loadedTimeRanges.last?.timeRangeValue {
+                let buffered = CMTimeAdd(range.start, range.duration).seconds
+                if buffered.isFinite, buffered >= 0 {
+                    nextState.bufferedTime = buffered
+                }
+            }
+            if !self.isScrubbing {
+                nextState.currentTime = time.seconds.isFinite ? time.seconds : 0
+                nextState.isPlaying = player.timeControlStatus == .playing
+                nextState.playbackRate = Double(self.isFastForwarding ? (player.rate == 0 ? self.basePlaybackRate : player.rate) : self.basePlaybackRate)
+                if nextState.duration > 0, nextState.currentTime < nextState.duration - 0.2 {
+                    nextState.didFinish = false
+                }
+            }
+            if nextState != self.state {
+                self.state = nextState
             }
         }
         endObserver = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: player.currentItem, queue: .main) { [weak self] _ in

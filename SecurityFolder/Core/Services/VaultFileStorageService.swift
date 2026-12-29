@@ -97,7 +97,7 @@ final class VaultFileStorageService {
         return size.int64Value
     }
 
-    func importFile(
+    nonisolated func importFile(
         from sourceURL: URL,
         space: VaultSpaceKind
     ) async throws -> StoredMediaFile {
@@ -231,7 +231,7 @@ final class VaultFileStorageService {
         )
     }
 
-    func storeAlbumCoverImage(_ image: UIImage, albumID: UUID, space: VaultSpaceKind) throws -> String {
+    nonisolated func storeAlbumCoverImage(_ image: UIImage, albumID: UUID, space: VaultSpaceKind) throws -> String {
         let coversDirectory = try ensureDirectoryExists(
             documentsDirectory
                 .appendingPathComponent("VaultStorage")
@@ -331,7 +331,7 @@ final class VaultFileStorageService {
     }
 
     @discardableResult
-    func migrateFileToEncryptedStorageIfNeeded(relativePath: String, space: VaultSpaceKind) throws -> Bool {
+    nonisolated func migrateFileToEncryptedStorageIfNeeded(relativePath: String, space: VaultSpaceKind) throws -> Bool {
         try cryptoService.migrateFileToEncryptedStorageIfNeeded(at: fileURL(for: relativePath), space: space)
     }
 
@@ -364,7 +364,7 @@ final class VaultFileStorageService {
 
     /// Encrypt a Live Photo companion video file and store it alongside the still image.
     /// Returns the vault-relative path of the encrypted companion file.
-    func importCompanionFile(from sourceURL: URL, space: VaultSpaceKind) throws -> String {
+    nonisolated func importCompanionFile(from sourceURL: URL, space: VaultSpaceKind) throws -> String {
         let didAccess = sourceURL.startAccessingSecurityScopedResource()
         defer {
             if didAccess { sourceURL.stopAccessingSecurityScopedResource() }
@@ -577,6 +577,8 @@ private enum ImportedMediaMetadataExtractor {
 
     private static func parseMetadataDate(_ rawValue: String?) -> Date? {
         guard let rawValue else { return nil }
+        metadataDateFormatterLock.lock()
+        defer { metadataDateFormatterLock.unlock() }
         return metadataDateFormatter.date(from: rawValue)
     }
 
@@ -600,6 +602,7 @@ private enum ImportedMediaMetadataExtractor {
         return (latitude, longitude)
     }
 
+    private static let metadataDateFormatterLock = NSLock()
     private static let metadataDateFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")

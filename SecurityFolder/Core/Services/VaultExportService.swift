@@ -114,7 +114,7 @@ nonisolated struct VaultExportService: Sendable {
     private static let archiveMagic = Data("SVAR".utf8)
     private static let archiveVersion: UInt8 = 1
 
-    private var fileManager: FileManager { FileManager() }
+    private var fileManager: FileManager { .default }
     private let mediaStorage = VaultFileStorageService.shared
     private let cryptoService = VaultCryptoService.shared
     private let metadataStore = EncryptedMetadataStore.shared
@@ -139,9 +139,52 @@ nonisolated struct VaultExportService: Sendable {
         #if DEBUG
         VaultTransferLog.mark("export.start", "space=\(space.rawValue)")
         #endif
-        let plan = try await MainActor.run {
-            try buildExportPlan(for: space)
+        let snapshot = try await MainActor.run {
+            let loaded = try metadataStore.loadSnapshot(for: space)
+            let rawItems = loaded.items.map { item in
+                VaultExportRawItemSnapshot(
+                    id: item.id.uuidString,
+                    name: item.name,
+                    createdAt: item.createdAt,
+                    importedAt: item.importedAt,
+                    lastExportedAt: item.lastExportedAt,
+                    originalCapturedAt: item.originalCapturedAt,
+                    updatedAt: item.updatedAt,
+                    videoDuration: item.videoDuration,
+                    mediaKindRawValue: item.mediaKindRawValue,
+                    isInTrash: item.isInTrash,
+                    isArchived: item.isArchived,
+                    isStrongProtected: item.isStrongProtected,
+                    relativePath: item.relativePath,
+                    originalFilename: item.originalFilename,
+                    contentTypeIdentifier: item.contentTypeIdentifier,
+                    locationLatitude: item.locationLatitude,
+                    locationLongitude: item.locationLongitude,
+                    albumIDs: item.albums.map(\.id).map(\.uuidString),
+                    trashedAt: item.trashedAt,
+                    livePhotoCompanionRelativePath: item.livePhotoCompanionRelativePath
+                )
+            }
+            let rawAlbums = loaded.albums.map { album in
+                VaultExportRawAlbumSnapshot(
+                    id: album.id.uuidString,
+                    name: album.name,
+                    kindRawValue: album.kindRawValue,
+                    coverItemIDRawValue: album.coverItemIDRawValue,
+                    coverImageRelativePath: album.coverImageRelativePath,
+                    coverSymbolName: album.coverSymbolName,
+                    sortOptionRawValue: album.sortOptionRawValue,
+                    customOrderedItemIDs: album.customOrderedItemIDs,
+                    showsCover: album.showsCover,
+                    libraryOrderIndex: album.libraryOrderIndex,
+                    colorRawValue: album.colorRawValue
+                )
+            }
+            return (rawAlbums, rawItems)
         }
+        let plan = try await Task.detached(priority: .userInitiated) { [self] in
+            try buildExportPlan(for: space, albums: snapshot.0, items: snapshot.1)
+        }.value
         guard !plan.parts.isEmpty else {
             throw VaultExportError.invalidArchive
         }
@@ -343,12 +386,11 @@ nonisolated struct VaultExportService: Sendable {
         return storedResultURLs
     }
 
-    @MainActor
-    private func buildExportPlan(for space: VaultSpaceKind) throws -> VaultBackupPlan {
-        let snapshot = try metadataStore.loadSnapshot(for: space)
-        let albums = snapshot.albums
-        let items = snapshot.items
-
+    nonisolated private func buildExportPlan(
+        for space: VaultSpaceKind,
+        albums: [VaultExportRawAlbumSnapshot],
+        items: [VaultExportRawItemSnapshot]
+    ) throws -> VaultBackupPlan {
         let itemRecords = try items.map { item -> VaultBackupItemPayload in
             let sourceURL = mediaStorage.fileURL(for: item.relativePath)
             guard fileManager.fileExists(atPath: sourceURL.path(percentEncoded: false)) else {
@@ -365,7 +407,7 @@ nonisolated struct VaultExportService: Sendable {
                 )
             }
             let record = VaultBackupItemRecord(
-                id: item.id.uuidString,
+                id: item.id,
                 name: item.name,
                 createdAt: item.createdAt,
                 importedAt: item.importedAt,
@@ -382,7 +424,7 @@ nonisolated struct VaultExportService: Sendable {
                 contentTypeIdentifier: item.contentTypeIdentifier,
                 locationLatitude: item.locationLatitude,
                 locationLongitude: item.locationLongitude,
-                albumIDs: item.albums.map(\.id).map(\.uuidString),
+                albumIDs: item.albumIDs,
                 trashedAt: item.trashedAt,
                 livePhotoCompanionRelativePath: companionBlobEntry?.relativePath
             )
@@ -401,7 +443,7 @@ nonisolated struct VaultExportService: Sendable {
                   let coverPath = album.coverImageRelativePath else { continue }
             let coverURL = mediaStorage.fileURL(for: coverPath)
             guard fileManager.fileExists(atPath: coverURL.path(percentEncoded: false)) else { continue }
-            coverBlobsByAlbumID[album.id.uuidString] = VaultBackupBlobEntry(
+            coverBlobsByAlbumID[album.id] = VaultBackupBlobEntry(
                 relativePath: coverPath,
                 sourceDomain: .albumCover,
                 byteCount: try cryptoService.plaintextByteCount(forEncryptedFileAt: coverURL)
@@ -410,11 +452,11 @@ nonisolated struct VaultExportService: Sendable {
 
         let albumRecords = albums.map {
             VaultBackupAlbumRecord(
-                id: $0.id.uuidString,
+                id: $0.id,
                 name: $0.name,
                 kindRawValue: $0.kindRawValue,
                 coverItemIDRawValue: $0.coverItemIDRawValue,
-                coverImageRelativePath: coverBlobsByAlbumID[$0.id.uuidString]?.relativePath,
+                coverImageRelativePath: coverBlobsByAlbumID[$0.id]?.relativePath,
                 coverSymbolName: $0.coverSymbolName,
                 sortOptionRawValue: $0.sortOptionRawValue,
                 customOrderedItemIDs: $0.customOrderedItemIDs,
@@ -1171,6 +1213,43 @@ nonisolated struct VaultExportService: Sendable {
             index += 1
         }
     }
+}
+
+nonisolated private struct VaultExportRawAlbumSnapshot: Sendable {
+    let id: String
+    let name: String
+    let kindRawValue: String
+    let coverItemIDRawValue: String?
+    let coverImageRelativePath: String?
+    let coverSymbolName: String?
+    let sortOptionRawValue: String
+    let customOrderedItemIDs: [String]
+    let showsCover: Bool
+    let libraryOrderIndex: Int
+    let colorRawValue: String?
+}
+
+nonisolated private struct VaultExportRawItemSnapshot: Sendable {
+    let id: String
+    let name: String
+    let createdAt: Date
+    let importedAt: Date?
+    let lastExportedAt: Date?
+    let originalCapturedAt: Date?
+    let updatedAt: Date
+    let videoDuration: Double?
+    let mediaKindRawValue: String
+    let isInTrash: Bool
+    let isArchived: Bool
+    let isStrongProtected: Bool
+    let relativePath: String
+    let originalFilename: String
+    let contentTypeIdentifier: String
+    let locationLatitude: Double?
+    let locationLongitude: Double?
+    let albumIDs: [String]
+    let trashedAt: Date?
+    let livePhotoCompanionRelativePath: String?
 }
 
 nonisolated private struct VaultBackupPlan {

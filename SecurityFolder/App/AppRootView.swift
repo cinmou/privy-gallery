@@ -30,12 +30,6 @@ struct AppRootView: View {
             }
             .ignoresSafeArea()
         }
-        .simultaneousGesture(
-            TapGesture().onEnded {
-                session.registerInteraction()
-            },
-            including: .subviews
-        )
         .onChange(of: scenePhase) { _, newPhase in
             if newPhase == .active {
                 StoreKitManager.shared.activate()
