@@ -54,6 +54,6 @@ Built on CryptoKit, Keychain, and LocalAuthentication (no formal third-party sec
 
 English (US & UK), Simplified Chinese, Traditional Chinese (Taiwan / Hong Kong), German, Spanish, French, Italian, Japanese, Korean, and Russian.
 
-## License
+## Licence
 
-[Apache License 2.0](LICENSE).
+Code is licensed under [Apache License 2.0](LICENSE).
