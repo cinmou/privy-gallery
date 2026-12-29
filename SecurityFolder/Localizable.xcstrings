@@ -1309,6 +1309,7 @@
       }
     },
     "%@暂无内容" : {
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -7427,6 +7428,9 @@
         }
       }
     },
+    "保存失败" : {
+
+    },
     "保存失败，请重试" : {
       "localizations" : {
         "de" : {
@@ -7806,6 +7810,9 @@
           }
         }
       }
+    },
+    "保存裁剪结果失败，请重试。" : {
+
     },
     "保留原件" : {
       "localizations" : {
@@ -12299,6 +12306,7 @@
       }
     },
     "分块文件加密" : {
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -13062,6 +13070,7 @@
 
     },
     "删除？" : {
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -18392,6 +18401,7 @@
       }
     },
     "备份提示" : {
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -20141,6 +20151,7 @@
       }
     },
     "安全预览模式已开启，受保护媒体不提供临时解密文件。" : {
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -22082,6 +22093,7 @@
       }
     },
     "导入后的图片、视频和文件都会以分块密文写入沙盒。" : {
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -24367,6 +24379,7 @@
       }
     },
     "已取消" : {
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -27111,6 +27124,7 @@
       }
     },
     "当前可整体导出当前空间，也可把 `.vault` 备份恢复到当前空间；恢复时会自动避开同名冲突。" : {
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -33046,6 +33060,7 @@
       }
     },
     "整体加密备份" : {
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -34186,6 +34201,7 @@
       }
     },
     "无法准备录像临时文件。" : {
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -38984,6 +39000,7 @@
       }
     },
     "正在写入备份归档" : {
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -39060,6 +39077,7 @@
       }
     },
     "正在写入备份文件" : {
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -40581,6 +40599,7 @@
       }
     },
     "正在规划备份分片" : {
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -44765,6 +44784,7 @@
       }
     },
     "独立数据与独立密钥" : {
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -47583,6 +47603,7 @@
       }
     },
     "移出强加密媒体库？" : {
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -56938,6 +56959,7 @@
       }
     },
     "这个空间保留相同入口，但不会显示真实媒体，也不会保存导入数据。" : {
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -57014,6 +57036,7 @@
       }
     },
     "这个项目会从当前相册移出，但仍保留在强加密媒体库中。" : {
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -57090,6 +57113,7 @@
       }
     },
     "这个项目会关闭强加密保护，并回到普通媒体库。" : {
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -57166,6 +57190,7 @@
       }
     },
     "这个项目会回到普通媒体库。" : {
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -57242,6 +57267,7 @@
       }
     },
     "这个项目会被删除。" : {
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -57318,6 +57344,7 @@
       }
     },
     "这个项目会被放入回收站，可以稍后恢复。" : {
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -57394,6 +57421,7 @@
       }
     },
     "这个项目只会从当前强加密相册移出，但仍保留在强加密媒体库中。" : {
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -57470,6 +57498,7 @@
       }
     },
     "这个项目只会从当前相册移出，不会删除原始媒体。" : {
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -57546,6 +57575,7 @@
       }
     },
     "这个项目将被永久删除，无法从回收站恢复。" : {
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
