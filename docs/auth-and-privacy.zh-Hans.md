@@ -1,6 +1,6 @@
 # 认证与隐私
 
-[English (UK)](auth-and-privacy.md) · **简体中文**
+[English](auth-and-privacy.md) · **简体中文**
 
 本专题记录密码、生物识别、锁定生命周期、隐私遮罩与强保护预览的技术约定。产品表现见 [PRODUCT.zh-Hans.md](../PRODUCT.zh-Hans.md)，备份密码见 [备份与恢复](backup-and-restore.zh-Hans.md)。
 

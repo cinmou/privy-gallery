@@ -1,6 +1,6 @@
 # Import, Backup & Restore
 
-**English (UK)** · [简体中文](backup-and-restore.zh-Hans.md)
+**English** · [简体中文](backup-and-restore.zh-Hans.md)
 
 Flows and boundaries for import queues, encrypted backup export, and restore. See [vault-format.md](vault-format.md) for the byte-level container layout and [vault-unpacker](../tools/vault-unpacker/README.md) for standalone recovery.
 

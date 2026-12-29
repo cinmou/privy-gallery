@@ -1,6 +1,6 @@
 # vault-unpacker
 
-**English (UK)** · [简体中文](README.zh-Hans.md)
+**English** · [简体中文](README.zh-Hans.md)
 
 Cross-platform CLI that decrypts and extracts PrivyGallery `.vault` backups without the app (macOS, Linux, Windows). It derives the key via PBKDF2-HMAC-SHA256, stream-decrypts AES-GCM chunks without writing an intermediate plaintext archive temp file, decompresses LZFSE/raw media chunks, and never modifies input `.vault` files. Format specification: [`docs/vault-format.md`](../../docs/vault-format.md).
 

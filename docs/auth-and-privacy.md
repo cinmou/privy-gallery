@@ -1,6 +1,6 @@
 # Authentication & Privacy
 
-**English (UK)** · [简体中文](auth-and-privacy.zh-Hans.md)
+**English** · [简体中文](auth-and-privacy.zh-Hans.md)
 
 Technical conventions for passcodes, biometrics, lock lifecycle, privacy covers, and strongly protected previews. See [PRODUCT.md](../PRODUCT.md) for product behaviour and [Import, Backup & Restore](backup-and-restore.md) for backup passwords.
 

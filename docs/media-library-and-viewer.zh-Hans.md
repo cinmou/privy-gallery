@@ -1,6 +1,6 @@
 # 媒体库与播放器
 
-[English (UK)](media-library-and-viewer.md) · **简体中文**
+[English](media-library-and-viewer.md) · **简体中文**
 
 本专题记录相册状态、搜索、网格、预览、播放器、内置相机与平台排版的技术约定。数据结构见 [ARCHITECTURE.zh-Hans.md](../ARCHITECTURE.zh-Hans.md)，产品约定见 [PRODUCT.zh-Hans.md](../PRODUCT.zh-Hans.md)。
 

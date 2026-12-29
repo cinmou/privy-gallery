@@ -6,7 +6,7 @@
 
 # Privy Gallery
 
-**English (UK)** · [简体中文](README.zh-Hans.md)
+**English** · [简体中文](README.zh-Hans.md)
 
 *A local-first, encrypted home for the photos and videos.*
 

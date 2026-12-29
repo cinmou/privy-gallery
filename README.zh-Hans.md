@@ -6,7 +6,7 @@
 
 # Privy Gallery
 
-[English (UK)](README.md) · **简体中文**
+[English](README.md) · **简体中文**
 
 *用于私密照片与视频的本地加密空间。*
 

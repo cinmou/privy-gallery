@@ -1,5 +1,5 @@
-<!-- Languages: English (UK) · 简体中文 -->
-**English (UK)** · [简体中文](#简体中文)
+<!-- Languages: English · 简体中文 -->
+**English** · [简体中文](#简体中文)
 
 # Privacy Policy
 
@@ -46,7 +46,7 @@ For privacy questions, use the contact listed on the App Store page or the in-ap
 ---
 
 <a name="简体中文"></a>
-[English (UK)](#privacy-policy) · **简体中文**
+[English](#privacy-policy) · **简体中文**
 
 # 隐私政策
 

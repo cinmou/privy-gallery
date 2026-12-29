@@ -1,6 +1,6 @@
 # PrivyGallery 产品说明
 
-[English (UK)](PRODUCT.md) · **简体中文**
+[English](PRODUCT.md) · **简体中文**
 
 本文描述当前工作区的产品行为，已发布能力以实际发行版本为准。技术边界见 [ARCHITECTURE.zh-Hans.md](ARCHITECTURE.zh-Hans.md)，构建与验证见 [AGENTS.md](AGENTS.md)。
 

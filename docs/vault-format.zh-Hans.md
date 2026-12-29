@@ -1,6 +1,6 @@
 # PrivyGallery `.vault` 备份格式
 
-[English (UK)](vault-format.md) · **简体中文**
+[English](vault-format.md) · **简体中文**
 
 本文档描述 `VaultExportService` / `VaultImportService` 当前读写的 `.vault` 格式，供跨平台解析或恢复工具参考。参考实现见 [`tools/vault-unpacker/vault.go`](../tools/vault-unpacker/vault.go)。
 

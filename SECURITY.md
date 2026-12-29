@@ -1,5 +1,5 @@
-<!-- Languages: English (UK) · 简体中文 -->
-**English (UK)** · [简体中文](#简体中文)
+<!-- Languages: English · 简体中文 -->
+**English** · [简体中文](#简体中文)
 
 # Security Policy
 
@@ -38,7 +38,7 @@ PrivyGallery implements real, local privacy features built on Apple's system cry
 ---
 
 <a name="简体中文"></a>
-[English (UK)](#security-policy) · **简体中文**
+[English](#security-policy) · **简体中文**
 
 # 安全策略
 

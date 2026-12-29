@@ -1,6 +1,6 @@
 # PrivyGallery Product Overview
 
-**English (UK)** · [简体中文](PRODUCT.zh-Hans.md)
+**English** · [简体中文](PRODUCT.zh-Hans.md)
 
 This document describes the product behaviour of the current working tree; shipped capabilities depend on the released version. See [ARCHITECTURE.md](ARCHITECTURE.md) for technical boundaries and [AGENTS.md](AGENTS.md) for build and verification commands.
 

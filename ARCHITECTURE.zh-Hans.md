@@ -1,6 +1,6 @@
 # PrivyGallery 架构
 
-[English (UK)](ARCHITECTURE.md) · **简体中文**
+[English](ARCHITECTURE.md) · **简体中文**
 
 产品行为见 [PRODUCT.zh-Hans.md](PRODUCT.zh-Hans.md)，构建与回归命令见 [AGENTS.md](AGENTS.md)。
 

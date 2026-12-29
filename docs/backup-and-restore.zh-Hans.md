@@ -1,6 +1,6 @@
 # 导入、备份与恢复
 
-[English (UK)](backup-and-restore.md) · **简体中文**
+[English](backup-and-restore.md) · **简体中文**
 
 本专题记录导入队列、备份导出与恢复的流程及边界。字节级格式见 [vault-format.zh-Hans.md](vault-format.zh-Hans.md)，独立恢复工具见 [vault-unpacker](../tools/vault-unpacker/README.zh-Hans.md)。
 

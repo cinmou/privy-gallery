@@ -1,6 +1,6 @@
 # PrivyGallery `.vault` Backup Format
 
-**English (UK)** · [简体中文](vault-format.zh-Hans.md)
+**English** · [简体中文](vault-format.zh-Hans.md)
 
 Specification of the `.vault` format read and written by `VaultExportService` / `VaultImportService`, intended for cross-platform inspection and recovery tools. Reference implementation: [`tools/vault-unpacker/vault.go`](../tools/vault-unpacker/vault.go).
 

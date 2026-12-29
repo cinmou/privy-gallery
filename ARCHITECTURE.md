@@ -1,6 +1,6 @@
 # PrivyGallery Architecture
 
-**English (UK)** · [简体中文](ARCHITECTURE.zh-Hans.md)
+**English** · [简体中文](ARCHITECTURE.zh-Hans.md)
 
 See [PRODUCT.md](PRODUCT.md) for product behaviour and [AGENTS.md](AGENTS.md) for build and regression commands.
 

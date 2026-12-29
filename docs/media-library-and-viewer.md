@@ -1,6 +1,6 @@
 # Media Library & Viewer
 
-**English (UK)** · [简体中文](media-library-and-viewer.zh-Hans.md)
+**English** · [简体中文](media-library-and-viewer.zh-Hans.md)
 
 Technical conventions for album state, search, grids, previews, video playback, in-app capture, and platform layout. See [ARCHITECTURE.md](../ARCHITECTURE.md) for data structures and [PRODUCT.md](../PRODUCT.md) for product behaviour.
 
