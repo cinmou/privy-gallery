@@ -46,7 +46,7 @@
 
 ```sh
 python3 Design/AppIcon/build_icon.py            # 生成素材与无材质预览
-python3 Design/AppIcon/build_icon.py --install  # 更新图标和开屏图片，保留 Composer 材质
+python3 Design/AppIcon/build_icon.py --install  # 更新应用图标，保留 Composer 材质
 ```
 
 材质以 `.icon/icon.json` 为准，在 Icon Composer 中调整并保存。
@@ -56,13 +56,6 @@ python3 Design/AppIcon/build_icon.py --install  # 更新图标和开屏图片，
 检查默认、深色和单色外观，以及 32/64/128 小尺寸。
 静态合成预览不包含系统材质，本次效果以 Composer 的 Design Generation 27 为准。
 
-## 开屏图片
-
-`LaunchLogo.imageset` 复用前景图层，保留相册、山峦、太阳和锁，使用透明背景，
-不带应用图标最外层的圆角底板。由 `--install` 同步生成 1x/2x/3x 图片。
-开屏使用静态图形，不叠加 Composer 动态材质。主体显示尺寸沿用原开屏布局；
-背景为深蓝灰，默认 `#252C38`，深色外观 `#1E242E`。
-
 ## 版本信息页
 
-关于页的按压图标使用 `AboutIcon-*.imageset` 中的分层 PNG，来自 `Exports/` 的同名图层。更新图稿时同步替换这些图层，保留统一的 1024 × 1024 画布。保险锁凹槽随相册移动，辐条和旋钮在其上增加少量位移；不加阴影。
+关于页的按压图标使用 `AboutIcon-*.imageset` 中的分层 PNG，来自 `Exports/` 的同名图层。更新图稿时同步替换这些图层，保留统一的 1024 × 1024 画布。保险锁凹槽随相册移动，辐条和旋钮在其上增加少量位移；不加阴影。应用启动页使用 `Info.plist` 中的空 `UILaunchScreen`，不额外打包开屏图片。

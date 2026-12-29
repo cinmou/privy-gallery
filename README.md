@@ -32,14 +32,12 @@
 
 ## Overview
 
-PrivyGallery is a local encrypted photo and video vault for iPhone, iPad and Mac Catalyst. It works without an account or a backend server and does not automatically upload your media.
+PrivyGallery is a local-first encrypted photo and video vault for iPhone, iPad, and Mac Catalyst — no accounts, no backend server, and no automatic cloud upload.
 
-- Two independent spaces with separate passcodes, optional Face ID / Touch ID, auto-lock and a coercion passcode for emergency erasure.
-- Import from Photos, Files or the share extension; organize media into albums, archive and trash.
-- Preview photos, Live Photos and videos, with a separate preview path for strongly protected media.
-- Create encrypted `.vault` backups and restore them into a space. Large backups use multiple independently restorable parts.
-
-Backups are first stored inside the app. Save or share a copy elsewhere to retain it after uninstalling the app. The standalone [vault-unpacker](tools/vault-unpacker/) can recover files using the backup password without the app.
+- **Dual spaces**: two isolated spaces with independent passcodes and keys, scheduled Face ID / Touch ID routing, lockout throttling, background privacy cover, and a coercion passcode for emergency erasure.
+- **Import, capture & disguise**: import from Photos, Files, or the share extension; capture photos and videos directly into encrypted storage on iPhone / iPad; optional camera disguise, custom icons, facade widgets, and Control Center quick entry.
+- **Library & protection**: organize photos, Live Photos, and videos across albums, archive, and trash, with local search, duplicate cleanup, and a separate in-memory preview path for strongly protected media.
+- **Encrypted backups**: export password-encrypted multi-part `.vault` backups stored inside the app first (save or share a copy externally to keep it after uninstalling), recoverable anytime with the standalone [vault-unpacker](tools/vault-unpacker/).
 
 ## Screenshots
 
@@ -47,22 +45,18 @@ Backups are first stored inside the app. Save or share a copy elsewhere to retai
 
 [App Store artwork and editable sources](Materials/AppStore/Creative/README.md)
 
-## Development and documentation
+## Build and documentation
 
-Open `SecurityFolder.xcodeproj` in Xcode 26 or newer. The app and share extension target iOS 18 or later; the app also supports Mac Catalyst. Configure your own signing team and bundle identifiers for device builds.
+Open `SecurityFolder.xcodeproj` in Xcode 26 or newer. The app, share extension, and widgets target iOS 18+, with Mac Catalyst enabled on the main app. Set your own signing team and bundle identifiers for device builds.
 
-- [PRODUCT.md](PRODUCT.md): current product behavior, experience and design decisions.
-- [ARCHITECTURE.md](ARCHITECTURE.md): technology, modules, data and technical boundaries.
-- [AGENTS.md](AGENTS.md): development rules and build/test commands.
-- Topic references: [authentication and privacy](docs/auth-and-privacy.md), [media library and viewer](docs/media-library-and-viewer.md), [backup and restore](docs/backup-and-restore.md), and the [`.vault` format](docs/vault-format.md).
+- [PRODUCT.md](PRODUCT.md) · [ARCHITECTURE.md](ARCHITECTURE.md) · [AGENTS.md](AGENTS.md)
+- Topic references: [authentication and privacy](docs/auth-and-privacy.md), [media library and viewer](docs/media-library-and-viewer.md), [backup and restore](docs/backup-and-restore.md), and [`.vault` format](docs/vault-format.md).
 
-The product and technical documents describe the current working tree. Features available in the App Store depend on the released version. Historical reviews are kept in `docs/archive/` and are read only when relevant.
-
-The app uses CryptoKit, Keychain and LocalAuthentication. No formal third-party security audit has been performed. See [SECURITY.md](SECURITY.md) for the security scope and limitations, and [PRIVACY.md](PRIVACY.md) for data handling.
+Built on CryptoKit, Keychain, and LocalAuthentication (no formal third-party security audit). See [SECURITY.md](SECURITY.md) and [PRIVACY.md](PRIVACY.md) for security scope and data handling.
 
 ## Localization
 
-English and British English; Simplified Chinese and Traditional Chinese variants for Taiwan and Hong Kong; German, Spanish, French, Italian, Japanese, Korean and Russian.
+English, British English, Simplified Chinese, Traditional Chinese (Taiwan / Hong Kong), German, Spanish, French, Italian, Japanese, Korean, and Russian.
 
 ## License
 

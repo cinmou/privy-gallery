@@ -29,11 +29,10 @@ device. There is no account, no server, and no analytics SDK.
 
 PrivyGallery may request the following, only to provide its features:
 
-- **Photos** — to import media you select (and optionally delete it from the system
-  library after import).
+- **Photos** — to import media you select (and optionally delete it from the system library after import), or to save photos and videos taken in disguise camera mode.
+- **Camera & Microphone** — for in-app encrypted capture (saved directly into encrypted storage without touching Photos or embedding location) and optional disguise camera mode.
 - **Files** — to import from / export to the Files app.
-- **Face ID / Touch ID** — for biometric unlock. Biometric data never leaves the
-  Secure Enclave and is never seen by the app.
+- **Face ID / Touch ID** — for biometric unlock. Biometric data never leaves the Secure Enclave and is never seen by the app.
 
 ## In-app purchases
 
@@ -80,10 +79,10 @@ PrivyGallery 的设计理念是**本地优先**。你的媒体与元数据都保
 
 PrivyGallery 可能请求以下权限，且仅用于实现相应功能：
 
-- **照片**——用于导入你所选择的媒体（并可在导入后从系统相册中删除）。
+- **照片**——用于导入你所选择的媒体（并可在导入后从系统相册中删除），或在伪装相机模式下保存拍摄内容。
+- **相机与麦克风**——用于应用内加密拍摄（直接加密写入本地保险箱，不经过系统相册且不写入定位）以及可选的伪装相机模式。
 - **文件**——用于从“文件”App 导入 / 导出。
-- **Face ID / Touch ID**——用于生物识别解锁。生物识别数据永不离开安全隔区，
-  App 也无法读取。
+- **Face ID / Touch ID**——用于生物识别解锁。生物识别数据永不离开安全隔区，App 也无法读取。
 
 ## 应用内购买
 
@@ -129,10 +128,10 @@ PrivyGallery 的設計理念是**本機優先**。你的媒體與中繼資料都
 
 PrivyGallery 可能要求以下權限，且僅用於實現相應功能：
 
-- **照片**——用於匯入你所選擇的媒體（並可在匯入後從系統相簿中刪除）。
+- **照片**——用於匯入你所選擇的媒體（並可在匯入後從系統相簿中刪除），或在偽裝相機模式下儲存拍攝內容。
+- **相機與麥克風**——用於應用內加密拍攝（直接加密寫入本機保險箱，不經過系統相簿且不寫入定位）以及可選的偽裝相機模式。
 - **檔案**——用於從「檔案」App 匯入 / 匯出。
-- **Face ID / Touch ID**——用於生物辨識解鎖。生物辨識資料永不離開安全隔離區，
-  App 也無法讀取。
+- **Face ID / Touch ID**——用於生物辨識解鎖。生物辨識資料永不離開安全隔離區，App 也無法讀取。
 
 ## App 內購買
 

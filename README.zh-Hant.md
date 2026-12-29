@@ -32,14 +32,12 @@
 
 ## 概述
 
-PrivyGallery 是適用於 iPhone、iPad 和 Mac Catalyst 的本機加密照片與影片保險箱。不需要帳號或後端伺服器，不自動上傳媒體。
+PrivyGallery 是面向 iPhone、iPad 與 Mac Catalyst 的本機加密照片與影片保險箱——無需帳號，無後端伺服器，不自動上傳媒體。
 
-- 兩個獨立空間，分別設定密碼，支援 Face ID / Touch ID、自動鎖定與脅迫密碼緊急清除。
-- 從系統照片、檔案或分享延伸功能匯入，用相簿、封存和垃圾桶整理媒體。
-- 預覽照片、Live Photo 和影片；強保護媒體使用獨立的預覽路徑。
-- 建立加密 `.vault` 備份並還原至空間；大型備份會分成多個可獨立還原的分卷。
-
-備份先儲存在應用程式內，需要另存或分享副本至外部位置，才能在解除安裝後保留。獨立的 [vault-unpacker](tools/vault-unpacker/README.zh-Hant.md) 可以使用備份密碼擷取檔案，不依賴 App。
+- **獨立雙空間**：兩個完全隔離的空間，各自獨立密碼與金鑰，支援分時段 Face ID / Touch ID 路由、防試錯冷卻鎖定、背景隱私遮罩與脅迫密碼緊急清除。
+- **匯入、拍攝與偽裝**：支援從系統照片、檔案或分享延伸功能匯入，以及在 iPhone / iPad 應用內直接加密拍攝；可選相機偽裝、多款主題圖示、桌面門面小工具與控制中心快捷入口。
+- **媒體庫與強保護**：以相簿、封存與垃圾桶整理照片、Live Photo 與影片，支援本機搜尋、重複項清理，以及強保護媒體的獨立記憶體解密預覽路徑。
+- **加密備份與還原**：建立密碼加密的多分卷 `.vault` 備份（先儲存在應用程式內，需另存或分享副本以在解除安裝後保留），亦可透過獨立的 [vault-unpacker](tools/vault-unpacker/README.zh-Hant.md) 脫離 App 還原原檔。
 
 ## 截圖
 
@@ -47,22 +45,18 @@ PrivyGallery 是適用於 iPhone、iPad 和 Mac Catalyst 的本機加密照片�
 
 [商店素材與可編輯來源檔](Materials/AppStore/Creative/README.md)
 
-## 開發與文件
+## 建置與文件
 
-使用 Xcode 26 或更新版本開啟 `SecurityFolder.xcodeproj`。App 與分享延伸功能的部署目標為 iOS 18，App 同時支援 Mac Catalyst。實機建置前設定自己的簽署團隊與 Bundle ID。
+使用 Xcode 26 或更新版本開啟 `SecurityFolder.xcodeproj`。主應用程式、分享延伸功能與小工具部署目標皆為 iOS 18+，主應用程式同時支援 Mac Catalyst；實機建置前設定自己的簽署團隊與 Bundle ID。
 
-- [PRODUCT.md](PRODUCT.md)：目前產品功能、體驗與設計決定。
-- [ARCHITECTURE.md](ARCHITECTURE.md)：技術、模組、資料結構與關鍵邊界。
-- [AGENTS.md](AGENTS.md)：開發規則、建置與測試指令。
+- [PRODUCT.md](PRODUCT.md) · [ARCHITECTURE.md](ARCHITECTURE.md) · [AGENTS.md](AGENTS.md)
 - 專題：[認證與隱私](docs/auth-and-privacy.md)、[媒體庫與播放器](docs/media-library-and-viewer.md)、[備份與還原](docs/backup-and-restore.md)、[`.vault` 格式](docs/vault-format.md)。
 
-產品與技術文件描述目前工作區；App Store 的可用功能以發行版本為準。歷史評審保存在 `docs/archive/`，按需查閱。
-
-應用程式使用 CryptoKit、Keychain 和 LocalAuthentication，目前沒有經過正式的第三方安全稽核。安全範圍與限制見 [SECURITY.md](SECURITY.md)，資料處理方式見 [PRIVACY.md](PRIVACY.md)。
+基於 CryptoKit、Keychain 與 LocalAuthentication（尚未經過正式第三方安全性稽核），安全邊界與資料處理見 [SECURITY.md](SECURITY.md) 與 [PRIVACY.md](PRIVACY.md)。
 
 ## 本地化
 
-英語與英國英語、簡體中文、台灣和香港繁體中文，以及德語、西班牙語、法語、義大利語、日語、韓語和俄語。
+英語、英國英語、簡體中文、繁體中文（台灣 / 香港）、德語、西班牙語、法語、義大利語、日語、韓語與俄語。
 
 ## 授權
 

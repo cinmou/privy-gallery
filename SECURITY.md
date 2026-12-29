@@ -26,7 +26,7 @@ window to investigate and ship a fix before any public disclosure.
 
 - The on-device encryption and key-wrapping design.
 - The `.vault` backup format and the `vault-unpacker` tool.
-- Passcode handling, biometric unlock, and the coercion-passcode wipe flow.
+- Passcode handling, lockout throttling, biometric unlock, and the coercion-passcode wipe flow.
 - Anything that could expose decrypted media or keys outside the intended flow.
 
 ## What is *not* in scope
@@ -72,7 +72,7 @@ reviewed — see [`docs/vault-format.md`](docs/vault-format.md).
 
 - 设备本地的加密与密钥包裹设计。
 - `.vault` 备份格式以及 `vault-unpacker` 工具。
-- 密码处理、生物识别解锁，以及胁迫密码的抹除流程。
+- 密码处理、错误冷却锁定、生物识别解锁，以及胁迫密码的抹除流程。
 - 任何可能在预期流程之外泄露已解密媒体或密钥的问题。
 
 ## 不在适用范围内
@@ -116,7 +116,7 @@ PrivyGallery 基于 Apple 的系统加密能力（`CryptoKit`、钥匙串，以�
 
 - 裝置本機的加密與金鑰包裹設計。
 - `.vault` 備份格式以及 `vault-unpacker` 工具。
-- 密碼處理、生物辨識解鎖，以及脅迫密碼的抹除流程。
+- 密碼處理、錯誤冷卻鎖定、生物辨識解鎖，以及脅迫密碼的抹除流程。
 - 任何可能在預期流程之外洩漏已解密媒體或金鑰的問題。
 
 ## 不在適用範圍內

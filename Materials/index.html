@@ -161,7 +161,7 @@
   <div class="hero-bg"><img src="images/Group%203.png" alt="" /></div>
   <div class="wrap">
     <h1 data-i18n="hero.title">Keep private photos private</h1>
-    <p data-i18n="hero.sub">A local-first, encrypted vault for photos and videos you'd rather keep private.</p>
+    <p data-i18n="hero.sub">A local-first, encrypted dual-space vault for iPhone, iPad, and Mac — no accounts, no cloud servers.</p>
     <div class="cta-row">
       <a class="appstore" href="https://apps.apple.com/us/app/privygallery-dual-space-vault/id6765981187">
         <img src="https://developer.apple.com/assets/elements/badges/download-on-the-app-store.svg" alt="Download on the App Store" />
@@ -184,22 +184,24 @@
   </div>
 </section>
 
-<!-- Features (promo copy) -->
+<!-- Features -->
 <section class="wrap">
   <div class="eyebrow" data-i18n="feats.eyebrow">Built for real privacy</div>
   <div class="feats">
-    <div class="f"><h3 data-i18n="f1.t">Organise by Albums</h3><p data-i18n="f1.d">Organise photos and videos in separate albums.</p></div>
-    <div class="f"><h3 data-i18n="f2.t">Dual Spaces for Better Separation</h3><p data-i18n="f2.d">Choose which space opens with biometric authentication on a schedule.</p></div>
-    <div class="f"><h3 data-i18n="f3.t">Strong Vault for Sensitive Media</h3><p data-i18n="f3.d">Extra protection for your most private photos and videos.</p></div>
-    <div class="f"><h3 data-i18n="f4.t">Encrypted Backups Ready When Needed</h3><p data-i18n="f4.d">Export local backups and keep them under your control.</p></div>
+    <div class="f"><h3 data-i18n="f1.t">Dual Spaces &amp; Scheduled Biometrics</h3><p data-i18n="f1.d">Two isolated spaces with separate passcodes, scheduled Face ID / Touch ID routing, lockout throttling, and a coercion passcode for emergency erasure.</p></div>
+    <div class="f"><h3 data-i18n="f2.t">Strong Protection Vault</h3><p data-i18n="f2.d">Keep your most sensitive items out of regular albums and search, with in-memory preview, capture protection, and instant background privacy cover.</p></div>
+    <div class="f"><h3 data-i18n="f3.t">In-App Camera &amp; Disguise Mode</h3><p data-i18n="f3.d">Capture photos and videos straight into encrypted storage without touching Photos or GPS, plus optional camera disguise, custom icons, and facade widgets.</p></div>
+    <div class="f"><h3 data-i18n="f4.t">Albums, Search &amp; Duplicate Finder</h3><p data-i18n="f4.d">Organise photos, Live Photos, and videos across albums, archive, and trash, with local search, date filters, and exact or near-duplicate cleanup.</p></div>
+    <div class="f"><h3 data-i18n="f5.t">Local-First, Zero Accounts</h3><p data-i18n="f5.d">No sign-up, no server, and no analytics SDK. Every file and metadata manifest is AES-GCM encrypted on your iPhone, iPad, or Mac.</p></div>
+    <div class="f"><h3 data-i18n="f6.t">Encrypted Backups &amp; Open Unpacker</h3><p data-i18n="f6.d">Export password-encrypted multi-part .vault backups under your control, recoverable anytime with the app or the open-source cross-platform unpacker.</p></div>
   </div>
 </section>
 
 <!-- Problem analysis -->
 <section class="problem">
   <div class="wrap">
-    <h2 data-i18n="prob.t">Why keep hidden photos together?</h2>
-    <p data-i18n="prob.d">Private photos, documents, and videos should not all live in one place.</p>
+    <h2 data-i18n="prob.t">Why keep hidden photos in one place?</h2>
+    <p data-i18n="prob.d">Private photos, documents, and videos deserve separate spaces, local encryption, and a backup format you can always recover yourself.</p>
   </div>
 </section>
 
@@ -209,6 +211,9 @@
     <span class="copy" data-i18n="foot.copy">© 2026 PrivyGallery</span>
     <div class="links">
       <a href="https://apps.apple.com/us/app/privygallery-dual-space-vault/id6765981187" data-i18n="foot.appstore">App Store</a>
+      <a href="https://github.com/cinmou/PrivyGallery/tree/main/tools/vault-unpacker" data-i18n="foot.unpacker">.vault Unpacker</a>
+      <a href="https://github.com/cinmou/PrivyGallery/blob/main/PRIVACY.md" data-i18n="foot.privacy">Privacy</a>
+      <a href="https://github.com/cinmou/PrivyGallery/blob/main/SECURITY.md" data-i18n="foot.security">Security</a>
       <a href="https://github.com/cinmou/PrivyGallery">GitHub</a>
     </div>
   </div>
@@ -219,62 +224,83 @@
     en: {
       "nav.cta": "Get the App",
       "hero.title": "Keep private photos private",
-      "hero.sub": "A local-first, encrypted vault for photos and videos you'd rather keep private.",
+      "hero.sub": "A local-first, encrypted dual-space vault for iPhone, iPad, and Mac — no accounts, no cloud servers.",
       "hero.github": "View on GitHub",
       "screens.eyebrow": "A look inside",
       "feats.eyebrow": "Built for real privacy",
-      "f1.t": "Organise by Albums",
-      "f1.d": "Organise photos and videos in separate albums.",
-      "f2.t": "Dual Spaces for Better Separation",
-      "f2.d": "Choose which space opens with biometric authentication on a schedule.",
-      "f3.t": "Strong Vault for Sensitive Media",
-      "f3.d": "Extra protection for your most private photos and videos.",
-      "f4.t": "Encrypted Backups Ready When Needed",
-      "f4.d": "Export local backups and keep them under your control.",
-      "prob.t": "Why keep hidden photos together?",
-      "prob.d": "Private photos, documents, and videos should not all live in one place.",
+      "f1.t": "Dual Spaces & Scheduled Biometrics",
+      "f1.d": "Two isolated spaces with separate passcodes, scheduled Face ID / Touch ID routing, lockout throttling, and a coercion passcode for emergency erasure.",
+      "f2.t": "Strong Protection Vault",
+      "f2.d": "Keep your most sensitive items out of regular albums and search, with in-memory preview, capture protection, and instant background privacy cover.",
+      "f3.t": "In-App Camera & Disguise Mode",
+      "f3.d": "Capture photos and videos straight into encrypted storage without touching Photos or GPS, plus optional camera disguise, custom icons, and facade widgets.",
+      "f4.t": "Albums, Search & Duplicate Finder",
+      "f4.d": "Organise photos, Live Photos, and videos across albums, archive, and trash, with local search, date filters, and exact or near-duplicate cleanup.",
+      "f5.t": "Local-First, Zero Accounts",
+      "f5.d": "No sign-up, no server, and no analytics SDK. Every file and metadata manifest is AES-GCM encrypted on your iPhone, iPad, or Mac.",
+      "f6.t": "Encrypted Backups & Open Unpacker",
+      "f6.d": "Export password-encrypted multi-part .vault backups under your control, recoverable anytime with the app or the open-source cross-platform unpacker.",
+      "prob.t": "Why keep hidden photos in one place?",
+      "prob.d": "Private photos, documents, and videos deserve separate spaces, local encryption, and a backup format you can always recover yourself.",
       "foot.copy": "© 2026 PrivyGallery",
-      "foot.appstore": "App Store"
+      "foot.appstore": "App Store",
+      "foot.unpacker": ".vault Unpacker",
+      "foot.privacy": "Privacy",
+      "foot.security": "Security"
     },
     zhHans: {
       "nav.cta": "获取应用",
       "hero.title": "把私密照片，留给自己",
-      "hero.sub": "一个本地优先、加密的保险箱，守护你的私密照片与视频。",
+      "hero.sub": "面向 iPhone、iPad 与 Mac 的本地加密双空间保险箱——无需账户，不设云端服务器。",
       "hero.github": "在 GitHub 查看",
       "screens.eyebrow": "应用一览",
       "feats.eyebrow": "为真正的隐私而设计",
-      "f1.t": "按相册整理",
-      "f1.d": "用相册整理照片和视频。",
-      "f2.t": "双空间，更好区隔",
-      "f2.d": "可按时段设置生物识别进入的空间。",
-      "f3.t": "强力保险箱，守护敏感媒体",
-      "f3.d": "为你最私密的照片和视频提供额外保护。",
-      "f4.t": "需要时即取的加密备份",
-      "f4.d": "导出本地备份，始终掌握在你自己手中。",
+      "f1.t": "独立双空间与分时段生物识别",
+      "f1.d": "两个完全隔离的空间，各自独立密码与密钥，支持按星期分时段 Face ID / Touch ID 路由、防试错冷却锁定与胁迫密码紧急抹除。",
+      "f2.t": "强保护媒体库",
+      "f2.d": "敏感照片与视频独立存放且不混入普通搜索，采用内存解密预览、防录屏保护与零延迟后台隐私遮罩。",
+      "f3.t": "应用内加密拍摄与相机伪装",
+      "f3.d": "拍照录像直接加密写入沙盒，不经过系统相册、不记录定位；支持伪装成真实相机、多款主题图标与桌面门面小组件。",
+      "f4.t": "相册整理、本地搜索与查重",
+      "f4.d": "用相册、归档与回收站整理照片、Live Photo 与视频，支持纯本地名称与日期筛选，以及精确与近似重复项清理。",
+      "f5.t": "本地优先，零账户",
+      "f5.d": "无需注册，无后端服务器与分析追踪 SDK。所有媒体与元数据均通过 AES-GCM 在设备本地加密存储。",
+      "f6.t": "加密备份与开源解包器",
+      "f6.d": "按需导出独立密码加密的多分片 .vault 备份，随时通过 App 或跨平台开源命令行解包器自主恢复原文件。",
       "prob.t": "为什么要把隐藏的照片放在一起？",
-      "prob.d": "私密的照片、文档和视频，不应该全部放在同一个地方。",
+      "prob.d": "私密照片、证件与视频，理应拥有彼此隔离的空间、可靠的本地加密，以及随时能自行恢复的开放备份格式。",
       "foot.copy": "© 2026 PrivyGallery",
-      "foot.appstore": "App Store"
+      "foot.appstore": "App Store",
+      "foot.unpacker": ".vault 解包器",
+      "foot.privacy": "隐私政策",
+      "foot.security": "安全策略"
     },
     zhHant: {
       "nav.cta": "取得應用",
       "hero.title": "把私密照片，留給自己",
-      "hero.sub": "一個本機優先、加密的保險箱，守護你的私密照片與影片。",
+      "hero.sub": "面向 iPhone、iPad 與 Mac 的本機加密雙空間保險箱——無需帳號，不設雲端伺服器。",
       "hero.github": "在 GitHub 檢視",
       "screens.eyebrow": "應用一覽",
       "feats.eyebrow": "為真正的隱私而設計",
-      "f1.t": "依相簿整理",
-      "f1.d": "用相簿整理照片和影片。",
-      "f2.t": "雙空間，更好區隔",
-      "f2.d": "可依時段設定生物辨識開啟的空間。",
-      "f3.t": "強力保險箱，守護敏感媒體",
-      "f3.d": "為你最私密的照片和影片提供額外保護。",
-      "f4.t": "需要時即取的加密備份",
-      "f4.d": "匯出本機備份，始終掌握在你自己手中。",
+      "f1.t": "獨立雙空間與分時段生物辨識",
+      "f1.d": "兩個完全隔離的空間，各自獨立密碼與金鑰，支援依星期分時段 Face ID / Touch ID 路由、防試錯冷卻鎖定與脅迫密碼緊急清除。",
+      "f2.t": "強保護媒體庫",
+      "f2.d": "敏感照片與影片獨立存放且不混入一般搜尋，採用記憶體解密預覽、防錄影保護與零延遲背景隱私遮罩。",
+      "f3.t": "應用內加密拍攝與相機偽裝",
+      "f3.d": "拍照錄影直接加密寫入沙盒，不經過系統相簿、不記錄定位；支援偽裝為真實相機、多款主題圖示與桌面門面小工具。",
+      "f4.t": "相簿整理、本機搜尋與查重",
+      "f4.d": "以相簿、封存與垃圾桶整理照片、Live Photo 與影片，支援純本機名稱與日期篩選，以及精確與近似重複項清理。",
+      "f5.t": "本機優先，零帳號",
+      "f5.d": "無需註冊，無後端伺服器與分析追蹤 SDK。所有媒體與中繼資料皆透過 AES-GCM 於裝置本機加密儲存。",
+      "f6.t": "加密備份與開源解包器",
+      "f6.d": "按需匯出獨立密碼加密的多分卷 .vault 備份，隨時透過 App 或跨平台開源命令列解包器自主還原原檔。",
       "prob.t": "為什麼要把隱藏的照片放在一起？",
-      "prob.d": "私密的照片、文件和影片，不應該全部放在同一個地方。",
+      "prob.d": "私密照片、證件與影片，理應擁有彼此隔離的空間、可靠的本機加密，以及隨時能自行還原的開放備份格式。",
       "foot.copy": "© 2026 PrivyGallery",
-      "foot.appstore": "App Store"
+      "foot.appstore": "App Store",
+      "foot.unpacker": ".vault 解包器",
+      "foot.privacy": "隱私權政策",
+      "foot.security": "安全性政策"
     }
   };
   const HTML_LANG = { en: "en", zhHans: "zh-Hans", zhHant: "zh-Hant" };
