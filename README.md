@@ -12,7 +12,6 @@
   <strong>English</strong> ·
   <a href="README.zh-Hans.md">简体中文</a> ·
   <a href="README.zh-Hant.md">繁體中文</a>
-</p>
 
 [![Website](https://img.shields.io/badge/Website-007AFF?style=for-the-badge)]([https://micago.cinmou.uk](https://privygallery.cinmou.uk))
 [![Privacy](https://img.shields.io/badge/Getting_started-0A1317?style=for-the-badge)](PRIVACY.md)
@@ -20,6 +19,7 @@
 [![Backup Format](https://img.shields.io/badge/Remote_access-5D6C7B?style=for-the-badge)](docs/vault-format.md)
 [![Unpacker](https://img.shields.io/badge/Releases-B89B5E?style=for-the-badge)](tools/vault-unpacker/)
 
+</p>
 
 <p align="center">
   <a href="https://apps.apple.com/us/app/id6765981187">
