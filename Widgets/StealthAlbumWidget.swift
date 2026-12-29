@@ -99,45 +99,37 @@ struct StealthAlbumTimelineProvider: AppIntentTimelineProvider {
                 return Timeline(entries: [.makeProEmpty(date: now)], policy: .never)
             }
 
-            let decodedImages: [UIImage] = album.photos.compactMap { photo in
-                autoreleasepool {
+            // Keep timeline batch compact to stay safely within WidgetKit's ~30 MB memory ceiling,
+            // advancing the starting index by wall-clock slot so `.atEnd` refreshes rotate seamlessly.
+            let photoCount = album.photos.count
+            let startSlot = max(0, Int(floor(now.timeIntervalSinceReferenceDate / intervalSeconds))) % photoCount
+            let maxEntries = min(photoCount, 6)
+            var entries: [StealthAlbumWidgetEntry] = []
+            entries.reserveCapacity(maxEntries)
+            for step in 0..<photoCount where entries.count < maxEntries {
+                let photo = album.photos[(startSlot + step) % photoCount]
+                if let image = autoreleasepool(invoking: {
                     Self.loadDisplayImage(
                         albumID: album.id,
                         filename: photo.displayFilename,
                         photoPointSize: photoPointSize
                     )
+                }) {
+                    entries.append(
+                        StealthAlbumWidgetEntry(
+                            date: now.addingTimeInterval(Double(entries.count) * intervalSeconds),
+                            destinationURL: destinationURL,
+                            content: .photo(image: image, borderStyle: borderStyle)
+                        )
+                    )
                 }
             }
 
-            guard !decodedImages.isEmpty else {
+            guard !entries.isEmpty else {
                 return Timeline(entries: [.makeProEmpty(date: now)], policy: .never)
             }
 
-            if decodedImages.count == 1 {
-                let entry = StealthAlbumWidgetEntry(
-                    date: now,
-                    destinationURL: destinationURL,
-                    content: .photo(image: decodedImages[0], borderStyle: borderStyle)
-                )
-                return Timeline(entries: [entry], policy: .never)
-            }
-
-            // Keep timeline batch compact to stay safely within WidgetKit's ~30 MB memory ceiling,
-            // advancing the starting index by wall-clock slot so `.atEnd` refreshes rotate seamlessly.
-            let startSlot = max(0, Int(floor(now.timeIntervalSinceReferenceDate / intervalSeconds))) % decodedImages.count
-            let entryCount = min(decodedImages.count, 6)
-            let entries: [StealthAlbumWidgetEntry] = (0..<entryCount).map { step in
-                StealthAlbumWidgetEntry(
-                    date: now.addingTimeInterval(Double(step) * intervalSeconds),
-                    destinationURL: destinationURL,
-                    content: .photo(
-                        image: decodedImages[(startSlot + step) % decodedImages.count],
-                        borderStyle: borderStyle
-                    )
-                )
-            }
-
-            return Timeline(entries: entries, policy: .atEnd)
+            return Timeline(entries: entries, policy: entries.count > 1 ? .atEnd : .never)
         }
     }
 

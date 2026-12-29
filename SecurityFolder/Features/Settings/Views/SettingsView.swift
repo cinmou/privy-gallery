@@ -102,6 +102,9 @@ struct SettingsView: View {
                         #endif
                 }
         }
+            .onChange(of: autoLockTimeoutSeconds) { _, _ in
+                session.registerInteraction()
+            }
             .onChange(of: session.selectedTab) { _, tab in
                 if tab != .settings, selectedSidebarDestination == .privacy {
                     selectedSidebarDestination = nil

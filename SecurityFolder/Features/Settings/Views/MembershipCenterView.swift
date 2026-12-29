@@ -39,6 +39,7 @@ struct MembershipCenterView: View {
                                     baseColor: subscriptionManager.currentTier.accentColor,
                                     rotation: celebrationRotation
                                 )
+                                .id(isCelebrationAnimating)
                                 .scaleEffect(1.2)
                                 .scaleEffect(celebrationScale)
                                 
@@ -230,6 +231,13 @@ struct MembershipCenterView: View {
                 triggerMembershipUnlockAnimation()
             }
         }
+        .onChange(of: reduceMotion) { _, _ in
+            startCelebrationAnimation(resetRotation: true)
+        }
+    }
+
+    private var isCelebrationAnimating: Bool {
+        subscriptionManager.currentTier == .fullMember && !reduceMotion
     }
     
     private func triggerHaptic() {

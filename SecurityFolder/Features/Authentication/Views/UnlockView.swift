@@ -1019,7 +1019,7 @@ private struct LockScreenContent: View {
                         }
                     }
                     .padding(.horizontal)
-                    .disabled(lockoutMessage != nil || isSubmittingUnlock || isAnimatingUnlock)
+                    .disabled(lockoutMessage != nil || isSubmittingUnlock)
                 } else {
                     NativeNumericPasscodeField(
                         title: "",
@@ -1031,7 +1031,7 @@ private struct LockScreenContent: View {
                         onCompleted: autoSubmitNumericPasscode ? { performUnlockWithIconAnimation() } : nil
                     )
                     .padding(.vertical, 4)
-                    .disabled(lockoutMessage != nil || isSubmittingUnlock || isAnimatingUnlock)
+                    .disabled(lockoutMessage != nil || isSubmittingUnlock)
                 }
 
                 if let message = lockoutMessage ?? errorMessage {
@@ -1126,9 +1126,11 @@ private struct LockScreenContent: View {
 
 // MARK: - Previews
 
+#if DEBUG
 #Preview("普通锁定页") {
     UnlockView(session: PreviewSupport.session())
 }
+#endif
 
 
 #Preview("引导 - 欢迎页") {

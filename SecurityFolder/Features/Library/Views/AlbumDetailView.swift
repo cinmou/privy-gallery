@@ -1316,6 +1316,7 @@ private struct SelectionBarGlassStyle: ViewModifier {
     }
 }
 
+#if DEBUG
 #Preview {
     NavigationStack {
         AlbumDetailView(
@@ -1324,3 +1325,4 @@ private struct SelectionBarGlassStyle: ViewModifier {
         )
     }
 }
+#endif

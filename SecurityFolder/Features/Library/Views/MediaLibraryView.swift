@@ -83,7 +83,7 @@ struct MediaLibraryView: View {
                 viewModel: viewModel,
                 deleteOriginalAfterImport: deleteImportedSystemAssetsAfterImport,
                 targetAlbumID: { importAlbumID },
-                canPresentImportResult: { selectedAlbumID == nil && !showingEmbeddedSettings }
+                canPresentImportResult: { !detailHandlesImportPresentation }
             )
             .alert(String(localized: "新建相册"), isPresented: $showingNewAlbumPrompt) {
                 TextField(String(localized: "相册名称"), text: $newAlbumName)
@@ -757,11 +757,14 @@ struct MediaLibraryView: View {
         }
     }
 
+    private var detailHandlesImportPresentation: Bool {
+        !showingEmbeddedSettings && (selectedAlbumID != nil || showingSpaceSearch)
+    }
+
     private var errorAlertBinding: Binding<Bool> {
         Binding(
             get: {
-                let detailHandlesAlerts = usesSplitLayout && selectedAlbumID != nil && !showingEmbeddedSettings
-                return !detailHandlesAlerts && viewModel.lastErrorMessage != nil && !viewModel.isImportingMedia
+                !detailHandlesImportPresentation && viewModel.lastErrorMessage != nil && !viewModel.isImportingMedia
             },
             set: { isPresented in
                 if !isPresented {
@@ -774,8 +777,7 @@ struct MediaLibraryView: View {
     private var importProgressSheetBinding: Binding<Bool> {
         Binding(
             get: {
-                let detailHandlesProgress = usesSplitLayout && selectedAlbumID != nil && !showingEmbeddedSettings
-                return !detailHandlesProgress && viewModel.isImportingMedia
+                !detailHandlesImportPresentation && viewModel.isImportingMedia
             },
             set: { _ in }
         )
@@ -1107,8 +1109,10 @@ struct MediaLibraryView: View {
     }
 }
 
+#if DEBUG
 #Preview {
     NavigationStack {
         MediaLibraryView(viewModel: PreviewSupport.mediaLibraryViewModel())
     }
 }
+#endif

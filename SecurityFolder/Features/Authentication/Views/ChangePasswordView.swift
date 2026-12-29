@@ -837,6 +837,7 @@ struct ChangePasswordView: View {
 
 }
 
+#if DEBUG
 #Preview("01. 验证当前密码 (主空间)") {
     ChangePasswordView(session: PreviewSupport.session(), initialStage: .verifyCurrent)
 }
@@ -872,3 +873,4 @@ struct ChangePasswordView: View {
 #Preview("09. 确认全局胁迫密码") {
     ChangePasswordView(session: PreviewSupport.session(), initialStage: .confirmPrimaryCoercion)
 }
+#endif

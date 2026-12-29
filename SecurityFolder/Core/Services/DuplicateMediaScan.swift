@@ -44,44 +44,45 @@ nonisolated enum DuplicateMediaScan {
         print("[DuplicateScan] started count=\(candidates.count) nearPhotos=\(includeNearPhotos)")
         #endif
 
-        // For exact-only scans, files with a unique encrypted size cannot share identical plaintext.
-        // Note: SVLT adds fixed 9-byte header + 32 bytes per chunk, so identical plaintext always
-        // produces identical encrypted byteCount on disk.
+        // For exact-only scans, files with a unique plaintext size cannot share identical content.
+        // Using plaintextByteCount seeks chunk headers without decrypting, so mixed chunking or
+        // legacy unencrypted copies still bucket accurately.
         let candidatesToHash: [Candidate]
         if includeNearPhotos {
             candidatesToHash = candidates
         } else {
             let storage = VaultFileStorageService.shared
+            let crypto = VaultCryptoService.shared
             var countBySize: [SizeBucketKey: Int] = [:]
-            var keyed: [(Candidate, SizeBucketKey?)] = []
+            var keyed: [(Candidate, SizeBucketKey)] = []
             keyed.reserveCapacity(candidates.count)
             for candidate in candidates {
-                let primaryBytes = storage.byteCount(for: candidate.path)
-                guard primaryBytes > 0 else {
-                    keyed.append((candidate, nil))
-                    continue
-                }
-                let companionBytes: Int64?
-                if candidate.isLivePhoto {
-                    guard let companionPath = candidate.companionPath else {
-                        skippedCount += 1
-                        continue
+                try Task.checkCancellation()
+                do {
+                    let primaryBytes = try crypto.plaintextByteCount(forEncryptedFileAt: storage.fileURL(for: candidate.path))
+                    let companionBytes: Int64?
+                    if candidate.isLivePhoto {
+                        guard let companionPath = candidate.companionPath else {
+                            skippedCount += 1
+                            continue
+                        }
+                        companionBytes = try crypto.plaintextByteCount(forEncryptedFileAt: storage.fileURL(for: companionPath))
+                    } else {
+                        companionBytes = nil
                     }
-                    companionBytes = storage.byteCount(for: companionPath)
-                } else {
-                    companionBytes = nil
+                    let key = SizeBucketKey(
+                        isLivePhoto: candidate.isLivePhoto,
+                        primaryBytes: primaryBytes,
+                        companionBytes: companionBytes
+                    )
+                    countBySize[key, default: 0] += 1
+                    keyed.append((candidate, key))
+                } catch {
+                    skippedCount += 1
                 }
-                let key = SizeBucketKey(
-                    isLivePhoto: candidate.isLivePhoto,
-                    primaryBytes: primaryBytes,
-                    companionBytes: companionBytes
-                )
-                countBySize[key, default: 0] += 1
-                keyed.append((candidate, key))
             }
             candidatesToHash = keyed.compactMap { candidate, key in
-                guard let key else { return candidate }
-                return (countBySize[key] ?? 0) > 1 ? candidate : nil
+                (countBySize[key] ?? 0) > 1 ? candidate : nil
             }
         }
 
@@ -99,11 +100,10 @@ nonisolated enum DuplicateMediaScan {
                 }
 
                 defer {
-                    if var data = bufferedPhotoData {
-                        if !data.isEmpty { data.resetBytes(in: 0..<data.count) }
-                        data.removeAll(keepingCapacity: false)
-                        bufferedPhotoData = nil
+                    if let count = bufferedPhotoData?.count, count > 0 {
+                        bufferedPhotoData?.resetBytes(in: 0..<count)
                     }
+                    bufferedPhotoData = nil
                 }
 
                 var companion: SHA256.Digest?
@@ -208,12 +208,13 @@ nonisolated enum DuplicateMediaScan {
         try VaultCryptoService.shared.streamPlaintextChunks(fromEncryptedFileAt: url, space: space) { chunk in
             try Task.checkCancellation()
             hash.update(data: chunk)
-            if var current = buffer {
-                if chunk.count <= maxBufferBytes - current.count {
-                    current.append(chunk)
-                    buffer = current
+            if let currentCount = buffer?.count {
+                if chunk.count <= maxBufferBytes - currentCount {
+                    buffer?.append(chunk)
                 } else {
-                    if !current.isEmpty { current.resetBytes(in: 0..<current.count) }
+                    if currentCount > 0 {
+                        buffer?.resetBytes(in: 0..<currentCount)
+                    }
                     buffer = nil
                 }
             }

@@ -238,7 +238,9 @@ final class VisibleThumbnailRequestCoordinator {
     }
 }
 
+#if DEBUG
 #Preview {
     MediaThumbnailView(item: PreviewSupport.sampleItem())
         .padding()
 }
+#endif

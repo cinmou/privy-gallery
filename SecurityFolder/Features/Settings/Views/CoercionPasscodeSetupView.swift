@@ -293,6 +293,7 @@ struct CoercionPasscodeSetupView: View {
     }
 }
 
+#if DEBUG
 #Preview("风险确认1") {
     CoercionPasscodeSetupView(session: PreviewSupport.session(), onSaved: nil, stage: .warningOne)
 }
@@ -304,3 +305,4 @@ struct CoercionPasscodeSetupView: View {
 #Preview("设置胁迫密码") {
     CoercionPasscodeSetupView(session: PreviewSupport.session(), onSaved: nil, stage: .passcodeEntry)
 }
+#endif

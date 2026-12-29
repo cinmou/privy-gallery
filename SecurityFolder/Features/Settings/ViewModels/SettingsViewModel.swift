@@ -1,6 +1,6 @@
 import Foundation
 
-enum SettingsOptions {
+nonisolated enum SettingsOptions {
     static let trashRetentionOptions = [7, 15, 30, 60, 90]
     static let autoLockTimeoutOptions = [30, 60, 120, 180, 300, 0]
 

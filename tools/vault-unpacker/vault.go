@@ -566,6 +566,15 @@ func extractArchiveReader(src io.Reader, outDir string, listOnly bool, naming *n
 		results = append(results, extractedFile{Path: dest, ByteCount: expectedBytes, InTrash: inTrash})
 	}
 
+	// Drain to EOF so any trailing encrypted chunks are authenticated and ArchiveByteCount is verified.
+	trailing, err := io.Copy(io.Discard, rd.r)
+	if err != nil {
+		return nil, nil, err
+	}
+	if trailing != 0 {
+		return nil, nil, fmt.Errorf("unexpected %d trailing byte(s) after archive end", trailing)
+	}
+
 	return results, &man, nil
 }
 

@@ -212,7 +212,7 @@ final class MediaPageController: UIViewController {
         guard let companionPath = item.livePhotoCompanionRelativePath else {
             throw MediaAssetError.unreadableImage
         }
-        let (stillURL, videoURL) = try await Task.detached(priority: .userInitiated) {
+        let decryptTask = Task.detached(priority: .userInitiated) { () throws -> (URL, URL) in
             try Task.checkCancellation()
             let still = try VaultFileStorageService.shared.decryptedTemporaryURL(
                 for: relativePath,
@@ -227,28 +227,39 @@ final class MediaPageController: UIViewController {
                 space: space
             )
             return (still, video)
-        }.value
+        }
+        let (stillURL, videoURL) = try await withTaskCancellationHandler {
+            try await decryptTask.value
+        } onCancel: {
+            decryptTask.cancel()
+        }
         try Task.checkCancellation()
 
-        final class RequestHolder: @unchecked Sendable {
+        nonisolated final class RequestHolder: @unchecked Sendable {
             let lock = NSLock()
             var requestID: PHLivePhotoRequestID?
             var cancelled = false
+            var hasResumed = false
         }
         let holder = RequestHolder()
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<PHLivePhoto, Error>) in
-                var hasResumed = false
                 let requestID = PHLivePhoto.request(
                     withResourceFileURLs: [stillURL, videoURL],
                     placeholderImage: nil,
                     targetSize: .zero,
                     contentMode: .aspectFit
                 ) { livePhoto, info in
-                    guard !hasResumed else { return }
-                    if (info[PHLivePhotoInfoIsDegradedKey] as? Bool) == true { return }
-                    hasResumed = true
-                    if let livePhoto {
+                    let isCancelled = (info[PHLivePhotoInfoCancelledKey] as? Bool) == true
+                    if !isCancelled, (info[PHLivePhotoInfoIsDegradedKey] as? Bool) == true { return }
+                    holder.lock.lock()
+                    let shouldResume = !holder.hasResumed
+                    if shouldResume { holder.hasResumed = true }
+                    holder.lock.unlock()
+                    guard shouldResume else { return }
+                    if isCancelled {
+                        continuation.resume(throwing: CancellationError())
+                    } else if let livePhoto {
                         continuation.resume(returning: livePhoto)
                     } else {
                         continuation.resume(throwing: MediaAssetError.unreadableImage)
@@ -964,15 +975,6 @@ final class VideoPageController: UIViewController {
     private func updateDuration() {
         let duration = player?.currentItem?.duration.seconds ?? 0
         state.duration = duration.isFinite ? duration : 0
-    }
-
-    private func updateBufferedTime() {
-        guard let range = player?.currentItem?.loadedTimeRanges.first?.timeRangeValue else {
-            state.bufferedTime = 0
-            return
-        }
-        let buffered = range.start.seconds + range.duration.seconds
-        state.bufferedTime = buffered.isFinite ? buffered : 0
     }
 
     private func beginFastForward() {

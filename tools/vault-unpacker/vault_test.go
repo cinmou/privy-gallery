@@ -419,3 +419,22 @@ func TestSanitizeExtBlocksAlternateDataStreams(t *testing.T) {
 		t.Fatalf("unexpected sanitized cover destination: %q", got)
 	}
 }
+
+func TestTrailingBytesAfterArchiveRejected(t *testing.T) {
+	man := manifest{
+		SpaceRawValue: "spaceA",
+		TotalParts:    1,
+		Items:         []manifestItem{{RelativePath: "VaultStorage/Space_A/Active/a.jpg", OriginalFilename: "a.jpg"}},
+		BlobEntries:   []blobEntry{{RelativePath: "VaultStorage/Space_A/Active/a.jpg", SourceDomain: domainMedia, ByteCount: 4}},
+	}
+	archive := buildInnerArchive(t, man, map[string][]byte{"VaultStorage/Space_A/Active/a.jpg": []byte("test")})
+	archive = append(archive, make([]byte, 5000)...)
+	dir := t.TempDir()
+	vaultPath := filepath.Join(dir, "trailing.vault")
+	if err := os.WriteFile(vaultPath, buildVault(t, "pw", 2, 0, 1, archive), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := unpackOne(vaultPath, "pw", filepath.Join(dir, "out"), false, nil); err == nil {
+		t.Fatal("expected trailing bytes after last blob to be rejected")
+	}
+}

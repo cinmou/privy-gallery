@@ -51,6 +51,8 @@ struct LibraryCustomSortView: View {
     }
 }
 
+#if DEBUG
 #Preview {
     LibraryCustomSortView(viewModel: PreviewSupport.mediaLibraryViewModel())
 }
+#endif

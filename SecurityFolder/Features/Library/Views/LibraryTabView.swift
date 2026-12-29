@@ -185,6 +185,8 @@ struct LibraryTabView: View {
     }
 }
 
+#if DEBUG
 #Preview {
     LibraryTabView(space: .spaceA, session: PreviewSupport.session())
 }
+#endif

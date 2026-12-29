@@ -1,10 +1,23 @@
 #!/usr/bin/env python3
 """Exercise the actual session coordinator with delayed authentication and no biometric hardware."""
+import atexit
 import os
 import platform
 from pathlib import Path
 import subprocess
 import tempfile
+
+_PREFS_DIR = Path.home() / "Library/Preferences"
+_PREFS_BEFORE = {p.name for p in _PREFS_DIR.glob("privygallery.test.*.plist")} if _PREFS_DIR.exists() else set()
+
+
+@atexit.register
+def _cleanup_created_test_plists() -> None:
+    if not _PREFS_DIR.exists():
+        return
+    for plist in _PREFS_DIR.glob("privygallery.test.*.plist"):
+        if plist.name not in _PREFS_BEFORE:
+            plist.unlink(missing_ok=True)
 
 ROOT = Path(__file__).resolve().parents[2]
 IN_MEMORY_KEYCHAIN = ROOT / 'tools/tests/helpers/in_memory_keychain.swift'

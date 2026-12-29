@@ -319,13 +319,15 @@ private struct FacadeAlbumRowThumbnail: View {
         .task(id: loadKey) {
             let albumID = album.id
             let filename = album.photos.first?.displayFilename
-            image = await Task.detached(priority: .userInitiated) {
+            let loaded = await Task.detached(priority: .userInitiated) { () -> UIImage? in
                 guard let filename,
                       let url = WidgetFacadeStore.photoDisplayFileURL(albumID: albumID, filename: filename) else {
                     return nil
                 }
                 return WidgetFacadeImageProcessor.loadThumbnail(from: url, maxPixelSize: 160)
             }.value
+            guard !Task.isCancelled else { return }
+            image = loaded
         }
     }
 }
@@ -361,12 +363,14 @@ private struct FacadePhotoRowThumbnail: View {
         .task(id: loadKey) {
             let targetAlbumID = albumID
             let filename = photo.displayFilename
-            image = await Task.detached(priority: .userInitiated) {
+            let loaded = await Task.detached(priority: .userInitiated) { () -> UIImage? in
                 guard let url = WidgetFacadeStore.photoDisplayFileURL(albumID: targetAlbumID, filename: filename) else {
                     return nil
                 }
                 return WidgetFacadeImageProcessor.loadThumbnail(from: url, maxPixelSize: 160)
             }.value
+            guard !Task.isCancelled else { return }
+            image = loaded
         }
     }
 }
@@ -386,6 +390,7 @@ private struct WidgetFacadeAlbumEditorView: View {
     @State private var importErrorMessage: String?
     @State private var showingVaultPicker = false
     @State private var showingDeleteAlbumAlert = false
+    @State private var didDeleteAlbum = false
     @State private var cropTargetPhoto: WidgetFacadePhotoItem?
 
     #if !targetEnvironment(macCatalyst)
@@ -430,7 +435,7 @@ private struct WidgetFacadeAlbumEditorView: View {
                 persistAlbumChanges()
             }
             .onDisappear {
-                if album.title != resolvedDisplayTitle {
+                if !didDeleteAlbum, album.title != resolvedDisplayTitle {
                     persistAlbumChanges()
                 }
             }
@@ -493,6 +498,7 @@ private struct WidgetFacadeAlbumEditorView: View {
             .alert(String(localized: "删除相册？"), isPresented: $showingDeleteAlbumAlert) {
                 Button(String(localized: "取消"), role: .cancel) {}
                 Button(String(localized: "删除"), role: .destructive) {
+                    didDeleteAlbum = true
                     QuickEntrySettingsStore.deleteFacadeAlbum(id: album.id)
                     onDeleted()
                 }
@@ -592,6 +598,7 @@ private struct WidgetFacadeAlbumEditorView: View {
                 ) {
                     showingDeleteAlbumAlert = true
                 }
+                .disabled(isImportingPhotos)
             }
         }
         #else
@@ -660,6 +667,7 @@ private struct WidgetFacadeAlbumEditorView: View {
                 Button(String(localized: "删除相册"), role: .destructive) {
                     showingDeleteAlbumAlert = true
                 }
+                .disabled(isImportingPhotos)
             }
         }
         .listStyle(.insetGrouped)
@@ -754,6 +762,7 @@ private struct WidgetFacadeAlbumEditorView: View {
     // MARK: - 导入、裁剪、排序与持久化
 
     private func persistAlbumChanges() {
+        guard !didDeleteAlbum else { return }
         album.title = resolvedDisplayTitle
         album.updatedAt = .now
         QuickEntrySettingsStore.saveFacadeAlbum(album, for: space)
@@ -922,6 +931,12 @@ private struct WidgetFacadeAlbumEditorView: View {
 
     private func finishPhotoImport(_ result: WidgetFacadeImageImportResult) {
         isImportingPhotos = false
+        guard !didDeleteAlbum else {
+            for added in result.addedItems {
+                removeFiles(for: added)
+            }
+            return
+        }
         if !result.addedItems.isEmpty {
             let available = max(0, QuickEntryConstants.maxPhotosPerFacadeAlbum - album.photos.count)
             let accepted = Array(result.addedItems.prefix(available))

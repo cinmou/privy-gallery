@@ -112,32 +112,34 @@ struct VaultCameraSheetView: View {
 
     private var cameraWorkspace: some View {
         ZStack {
-            VaultCameraPreviewView(
-                session: controller.captureSession,
-                onAttachLayer: { layer in
-                    controller.attachPreviewLayer(layer)
-                },
-                onTapFocus: { point in
-                    controller.focus(at: point)
-                    showFocusIndicator(at: point)
-                },
-                onPinchBegan: {
-                    controller.beginPinchZoom()
-                },
-                onPinchChanged: { scale in
-                    controller.updatePinchZoom(scale: scale)
-                }
-            )
-            .ignoresSafeArea()
+            ZStack {
+                VaultCameraPreviewView(
+                    session: controller.captureSession,
+                    onAttachLayer: { layer in
+                        controller.attachPreviewLayer(layer)
+                    },
+                    onTapFocus: { point in
+                        controller.focus(at: point)
+                        showFocusIndicator(at: point)
+                    },
+                    onPinchBegan: {
+                        controller.beginPinchZoom()
+                    },
+                    onPinchChanged: { scale in
+                        controller.updatePinchZoom(scale: scale)
+                    }
+                )
 
-            if let point = focusIndicatorPoint {
-                RoundedRectangle(cornerRadius: 4, style: .continuous)
-                    .stroke(Color.yellow, lineWidth: 1.5)
-                    .frame(width: 72, height: 72)
-                    .position(point)
-                    .allowsHitTesting(false)
-                    .transition(.opacity)
+                if let point = focusIndicatorPoint {
+                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                        .stroke(Color.yellow, lineWidth: 1.5)
+                        .frame(width: 72, height: 72)
+                        .position(point)
+                        .allowsHitTesting(false)
+                        .transition(.opacity)
+                }
             }
+            .ignoresSafeArea()
 
             if showingShutterFlash {
                 Color.black

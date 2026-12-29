@@ -102,9 +102,9 @@ final class MediaGlassView: UIView {
         }
         if radiusChanged {
             nativeView?.layer.cornerRadius = cornerRadius
-            if nativeView == nil {
-                setNeedsLayout()
-            }
+        }
+        if nativeView == nil {
+            setNeedsLayout()
         }
     }
 

@@ -133,10 +133,11 @@ struct AppLockService {
             )
         }
 
-        let normalizedInput = normalizePotentialPasscode(passcode, for: space)
-        if allowCoercionTrigger && matchesCoercionPasscode(normalizedInput, for: space) {
+        if allowCoercionTrigger && matchesCoercionPasscode(passcode, for: space) {
             EmergencyWipeService().performCoercionWipeAndTerminate()
         }
+
+        let normalizedInput = normalizePotentialPasscode(passcode, for: space)
 
         do {
             try cryptoService.unlock(space: space, passcode: normalizedInput)

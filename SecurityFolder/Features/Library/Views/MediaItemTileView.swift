@@ -164,6 +164,7 @@ struct MediaItemTileView: View {
     }
 }
 
+#if DEBUG
 #Preview("普通状态") {
     MediaItemTileView(
         item: PreviewSupport.sampleItem(),
@@ -182,3 +183,4 @@ struct MediaItemTileView: View {
     )
     .padding()
 }
+#endif

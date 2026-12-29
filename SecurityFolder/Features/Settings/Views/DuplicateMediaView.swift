@@ -212,6 +212,9 @@ struct DuplicateMediaView: View {
             rebuildDerivedState()
         }
         .onAppear {
+            if result != nil {
+                rebuildDerivedState()
+            }
             if !duplicateScanGuideShown {
                 duplicateScanGuideShown = true
                 showingGuideAlert = true
@@ -437,6 +440,20 @@ struct DuplicateMediaView: View {
                   }) else { return [] }
             return items.lazy.filter { $0.id != newest.id }.map(\.id)
         })
+        if !selectedIDs.isEmpty {
+            var pruned = Set<UUID>()
+            for group in cachedVisibleGroups {
+                let ids = group.items.map(\.id)
+                let chosen = ids.filter { selectedIDs.contains($0) }
+                // Keep at least one item unselected per group.
+                if chosen.count < ids.count {
+                    pruned.formUnion(chosen)
+                } else {
+                    pruned.formUnion(chosen.dropFirst())
+                }
+            }
+            selectedIDs = pruned
+        }
     }
 
     private func scan(id: UUID) async {

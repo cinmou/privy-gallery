@@ -1567,6 +1567,7 @@ final class MediaLibraryViewModel: ObservableObject {
             }
         }
 
+        let startLockGeneration = lockGeneration
         for (index, url) in urls.enumerated() {
             try Task.checkCancellation()
             defer {
@@ -1582,6 +1583,10 @@ final class MediaLibraryViewModel: ObservableObject {
             )
 
             let storedFile = try await fileStorage.importFile(from: url, space: space)
+            if Task.isCancelled || lockGeneration != startLockGeneration {
+                try? fileStorage.removeFile(relativePath: storedFile.relativePath)
+                throw CancellationError()
+            }
             let kind = appendImportedItem(
                 from: storedFile,
                 name: availableItemName(for: storedFile.displayName),
@@ -1623,6 +1628,7 @@ final class MediaLibraryViewModel: ObservableObject {
                 saveAndRefresh()
             }
         }
+        let startLockGeneration = lockGeneration
         var nextImportedMediaNumber = nextImportedMediaOrdinal()
 
         for (index, pickerAsset) in pickerAssets.enumerated() {
@@ -1640,6 +1646,10 @@ final class MediaLibraryViewModel: ObservableObject {
             )
 
             let storedFile = try await fileStorage.importFile(from: pickerAsset.fileURL, space: space)
+            if Task.isCancelled || lockGeneration != startLockGeneration {
+                try? fileStorage.removeFile(relativePath: storedFile.relativePath)
+                throw CancellationError()
+            }
             var companionRelativePath: String? = nil
             if let companionURL = pickerAsset.companionVideoURL {
                 do {
@@ -1717,6 +1727,7 @@ final class MediaLibraryViewModel: ObservableObject {
         guard checkImportQuota(requestedCount: pendingEntries.count) else { return }
         guard let albumID = albums.first(where: { $0.kind == .allPhotos })?.id ?? albums.first?.id else { return }
 
+        let startLockGeneration = lockGeneration
         startImport(totalCount: pendingEntries.count, albumID: albumID, sourceDescription: String(localized: "分享扩展"))
         activeImportTask = Task { @MainActor [weak self] in
             guard let self else { return }
@@ -1726,7 +1737,7 @@ final class MediaLibraryViewModel: ObservableObject {
             var lastSkippedError: String?
             var didFinish = false
             defer {
-                if !didFinish, !importedEntries.isEmpty, !self.items.isEmpty {
+                if !didFinish, self.lockGeneration == startLockGeneration, !importedEntries.isEmpty, !self.items.isEmpty {
                     do {
                         try self.persistCurrentState()
                         store.removeEntries(importedEntries)
@@ -1740,6 +1751,7 @@ final class MediaLibraryViewModel: ObservableObject {
             do {
                 for (index, entry) in pendingEntries.enumerated() {
                     try Task.checkCancellation()
+                    guard self.lockGeneration == startLockGeneration else { throw CancellationError() }
                     self.updateImportProgress(
                         title: String(localized: "正在加密导入"),
                         detail: String.localizedStringWithFormat(String(localized: "正在处理 %@"), entry.originalFilename),
@@ -1750,6 +1762,10 @@ final class MediaLibraryViewModel: ObservableObject {
                     do {
                         let url = try store.fileURL(for: entry)
                         let storedFile = try await self.fileStorage.importFile(from: url, space: self.space)
+                        if Task.isCancelled || self.lockGeneration != startLockGeneration {
+                            try? self.fileStorage.removeFile(relativePath: storedFile.relativePath)
+                            throw CancellationError()
+                        }
                         var companionRelativePath: String?
                         if let companionURL = try store.companionFileURL(for: entry),
                            FileManager.default.fileExists(atPath: companionURL.path(percentEncoded: false)) {
@@ -1790,6 +1806,7 @@ final class MediaLibraryViewModel: ObservableObject {
                     )
                 }
 
+                guard self.lockGeneration == startLockGeneration else { return }
                 didFinish = true
                 if !importedEntries.isEmpty {
                     try self.persistCurrentState()
@@ -1803,8 +1820,10 @@ final class MediaLibraryViewModel: ObservableObject {
                     self.isImportingMedia = false
                 }
             } catch is CancellationError {
+                guard self.lockGeneration == startLockGeneration else { return }
                 self.endImportWithError(String(localized: "分享导入已停止。"))
             } catch {
+                guard self.lockGeneration == startLockGeneration else { return }
                 self.endImportWithError(error.localizedDescription)
             }
         }
@@ -1870,22 +1889,22 @@ final class MediaLibraryViewModel: ObservableObject {
 
         let storage = fileStorage
         let generation = lockGeneration
-        Task.detached(priority: .utility) { [weak self] in
-            var firstErrorMessage: String?
-            for target in targets {
-                do {
-                    try storage.migrateFileToEncryptedStorageIfNeeded(relativePath: target.path, space: target.space)
-                } catch {
-                    if firstErrorMessage == nil {
-                        firstErrorMessage = error.localizedDescription
+        Task { @MainActor [weak self] in
+            let firstErrorMessage = await Task.detached(priority: .utility) { () -> String? in
+                var firstError: String?
+                for target in targets {
+                    do {
+                        try storage.migrateFileToEncryptedStorageIfNeeded(relativePath: target.path, space: target.space)
+                    } catch {
+                        if firstError == nil {
+                            firstError = error.localizedDescription
+                        }
                     }
                 }
-            }
-            if let firstErrorMessage {
-                await MainActor.run {
-                    guard let self, self.lockGeneration == generation else { return }
-                    self.lastErrorMessage = firstErrorMessage
-                }
+                return firstError
+            }.value
+            if let firstErrorMessage, let self, self.lockGeneration == generation {
+                self.lastErrorMessage = firstErrorMessage
             }
         }
     }

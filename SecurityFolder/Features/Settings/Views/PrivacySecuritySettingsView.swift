@@ -1207,6 +1207,7 @@ private struct SettingsCompletionAlert: Identifiable {
     let message: String
 }
 
+#if DEBUG
 #Preview("密码设置") {
     NavigationStack {
         PasswordSettingsView(session: PreviewSupport.session())
@@ -1218,3 +1219,4 @@ private struct SettingsCompletionAlert: Identifiable {
         SpaceSettingsView(session: PreviewSupport.session())
     }
 }
+#endif

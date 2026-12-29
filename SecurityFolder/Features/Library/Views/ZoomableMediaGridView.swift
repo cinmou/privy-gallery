@@ -899,7 +899,7 @@ final class ZoomableMediaGridViewController: UIViewController, UICollectionViewD
         thumbnailPrefetchTasks[item.id] = Task(priority: .utility) { [weak self] in
             guard let self else { return }
             guard await MainActor.run(body: { !self.isGridScrollingOrSuspended }) else {
-                await MainActor.run {
+                _ = await MainActor.run {
                     self.thumbnailPrefetchTasks.removeValue(forKey: item.id)
                 }
                 return

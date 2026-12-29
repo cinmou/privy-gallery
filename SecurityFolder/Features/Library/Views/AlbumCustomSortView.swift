@@ -127,9 +127,11 @@ private struct AlbumGridDropDelegate: DropDelegate {
     }
 }
 
+#if DEBUG
 #Preview {
     AlbumCustomSortView(
         viewModel: PreviewSupport.mediaLibraryViewModel(),
         albumID: UUID()
     )
 }
+#endif

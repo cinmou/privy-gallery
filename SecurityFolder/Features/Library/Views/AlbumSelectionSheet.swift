@@ -51,6 +51,7 @@ struct AlbumSelectionSheet: View {
     }
 }
 
+#if DEBUG
 #Preview {
     AlbumSelectionSheet(
         viewModel: PreviewSupport.mediaLibraryViewModel(),
@@ -58,3 +59,4 @@ struct AlbumSelectionSheet: View {
         selectedItemIDs: []
     )
 }
+#endif

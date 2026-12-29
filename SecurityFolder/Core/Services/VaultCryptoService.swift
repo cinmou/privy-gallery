@@ -1182,10 +1182,27 @@ nonisolated final class VaultEncryptedStreamReader: @unchecked Sendable {
             return
         }
 
-        try handle.seek(toOffset: UInt64(headerByteCount))
+        let fileEnd = try handle.seekToEnd()
+        guard fileEnd >= UInt64(headerByteCount) else {
+            try? handle.close()
+            throw VaultCryptoError.invalidEncryptedFile
+        }
+        try handle.seek(toOffset: 0)
+        guard let header = try handle.read(upToCount: headerByteCount),
+              header.count == headerByteCount,
+              header.prefix(4) == Data("SVLT".utf8),
+              header[4] == 1 else {
+            try? handle.close()
+            throw VaultCryptoError.invalidEncryptedFile
+        }
+        let headerChunkSize = Int(UInt32(bigEndianData: header.subdata(in: 5..<9)))
+        guard headerChunkSize > 0, headerChunkSize <= max(maxPlaintextChunkSize, 16 * 1_024 * 1_024) else {
+            try? handle.close()
+            throw VaultCryptoError.invalidEncryptedFile
+        }
+
         var scannedChunks: [ChunkEntry] = []
         var plaintextCursor: Int64 = 0
-        let fileEnd = try handle.seekToEnd()
         var fileCursor = UInt64(headerByteCount)
 
         while fileCursor < fileEnd {
@@ -1199,7 +1216,7 @@ nonisolated final class VaultEncryptedStreamReader: @unchecked Sendable {
             let sealedLength = Int(UInt32(bigEndianData: lengthData))
             let payloadOffset = fileCursor + 4
             guard sealedLength >= 28,
-                  sealedLength - 28 <= maxPlaintextChunkSize,
+                  sealedLength - 28 <= headerChunkSize,
                   UInt64(sealedLength) <= fileEnd - payloadOffset else {
                 try? handle.close()
                 throw VaultCryptoError.invalidEncryptedFile
@@ -1278,12 +1295,10 @@ nonisolated final class VaultEncryptedStreamReader: @unchecked Sendable {
         guard !isClosed else { return }
         isClosed = true
         cachedChunkIndex = nil
-        if var cached = cachedChunkPlaintext {
-            if !cached.isEmpty {
-                cached.resetBytes(in: 0..<cached.count)
-            }
-            cachedChunkPlaintext = nil
+        if let count = cachedChunkPlaintext?.count, count > 0 {
+            cachedChunkPlaintext?.resetBytes(in: 0..<count)
         }
+        cachedChunkPlaintext = nil
         try? handle.close()
     }
 
