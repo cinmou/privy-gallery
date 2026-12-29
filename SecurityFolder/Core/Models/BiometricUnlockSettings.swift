@@ -189,39 +189,6 @@ struct BiometricUnlockSettings: Equatable {
         )
     }
 
-    var scheduledPrimarySpace: VaultSpaceKind {
-        get { scheduleRules.first?.outerSpace ?? .spaceB }
-        set {
-            if scheduleRules.isEmpty {
-                scheduleRules = [BiometricScheduleRule(outerSpace: newValue)]
-            } else {
-                scheduleRules[0].outerSpace = newValue
-            }
-        }
-    }
-
-    var scheduleStartMinutes: Int {
-        get { scheduleRules.first?.startMinutes ?? 21 * 60 }
-        set {
-            if scheduleRules.isEmpty {
-                scheduleRules = [BiometricScheduleRule(startMinutes: newValue)]
-            } else {
-                scheduleRules[0].startMinutes = newValue
-            }
-        }
-    }
-
-    var scheduleEndMinutes: Int {
-        get { scheduleRules.first?.endMinutes ?? 8 * 60 }
-        set {
-            if scheduleRules.isEmpty {
-                scheduleRules = [BiometricScheduleRule(endMinutes: newValue)]
-            } else {
-                scheduleRules[0].endMinutes = newValue
-            }
-        }
-    }
-
     func usesDynamicRouting(supportsDisplaySplit: Bool) -> Bool {
         mode == .scheduled || (supportsDisplaySplit && splitByDisplay)
     }

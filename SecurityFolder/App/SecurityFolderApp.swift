@@ -12,12 +12,7 @@ struct SecurityFolderApp: App {
         EmergencyWipeService().completePendingWipeIfNeeded()
         Self.cleanupStaleTemporaryMediaDirectories()
         AppLockService().reconcilePersistentSecurityState()
-        let recoveryNotice = BackupOperationRecoveryService.shared.recoverIfNeeded()
-        if let recoveryNotice {
-            UserDefaults.standard.set(recoveryNotice, forKey: AppSettingsKey.lastBackupRecoveryNotice)
-        } else {
-            UserDefaults.standard.removeObject(forKey: AppSettingsKey.lastBackupRecoveryNotice)
-        }
+        BackupOperationRecoveryService.shared.recoverIfNeeded()
         _session = StateObject(wrappedValue: AppSessionViewModel())
     }
 

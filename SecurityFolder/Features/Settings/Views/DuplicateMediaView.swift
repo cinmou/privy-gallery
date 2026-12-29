@@ -253,9 +253,8 @@ struct DuplicateMediaView: View {
                 policy: .regular,
                 actions: MediaViewerActions(
                     exportItem: nil,
-                    showDetails: { _ in },
                     detailInfo: { library.details(for: $0.id) }
-                ) { _ in EmptyView() },
+                ),
                 selectionIDs: $selectedIDs,
                 canSelectItem: { canSelect($0.id) },
                 onDismiss: { preview = nil }

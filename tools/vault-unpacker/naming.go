@@ -18,8 +18,6 @@ func newNamer(outDir string) *namer {
 	return &namer{outDir: outDir, used: make(map[string]bool)}
 }
 
-func parentDir(p string) string { return filepath.Dir(p) }
-
 // destination returns a unique absolute path for the item and whether it was a
 // trashed item.
 func (n *namer) destination(item manifestItem) (string, bool) {

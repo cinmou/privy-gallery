@@ -1,6 +1,4 @@
 import SwiftUI
-import PhotosUI
-import Photos
 import UniformTypeIdentifiers
 import UIKit
 import GameController
@@ -30,7 +28,6 @@ struct AlbumDetailView: View {
     @ObservedObject private var subscriptionManager = SubscriptionManager.shared
     let albumID: UUID
     var searchesWholeSpace = false
-    var searchFocusRequest: UUID? = nil
     var sharedSearchQuery: Binding<MediaSearchQuery>? = nil
     @State private var localSearchQuery = MediaSearchQuery()
 
@@ -224,15 +221,6 @@ struct AlbumDetailView: View {
             await Task.yield()
             guard !Task.isCancelled, isAlbumSearchPresented, searchIsAvailable else { return }
             searchFocused = true
-        }
-        .onChange(of: searchFocusRequest, initial: true) { _, request in
-            if request != nil && searchIsAvailable && automaticallyFocusesSearch {
-                if usesToolbarSearchButton {
-                    isAlbumSearchPresented = true
-                } else {
-                    searchFocused = true
-                }
-            }
         }
         .task {
             if searchesWholeSpace && !hasFocusedSearch && !searchQuery.isActive {
@@ -1370,10 +1358,6 @@ struct AlbumDetailView: View {
                 activeSharePayload = payload
             }
         }
-    }
-
-    private var trashAlbumID: UUID {
-        viewModel.trashAlbum?.id ?? albumID
     }
 }
 

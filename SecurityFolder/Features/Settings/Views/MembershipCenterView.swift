@@ -317,7 +317,7 @@ struct MembershipCenterView: View {
 
         return VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .center, spacing: 14) {
-                membershipArtwork(for: kind)
+                membershipArtwork
 
                 VStack(alignment: .leading, spacing: 4) {
                     Text(kind.title)
@@ -366,7 +366,7 @@ struct MembershipCenterView: View {
         .macSettingsCardBorder(cornerRadius: 20)
     }
     
-    private func membershipArtwork(for kind: MembershipProductKind) -> some View {
+    private var membershipArtwork: some View {
         Image("Vip")
             .resizable()
             .scaledToFill()

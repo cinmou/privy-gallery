@@ -160,10 +160,6 @@ final class MediaLibraryViewModel: ObservableObject {
         }
     }
 
-    var canShowRealData: Bool {
-        true
-    }
-
     var secureFeatureEnabled: Bool {
         guard SubscriptionManager.shared.currentTier == .fullMember else {
             return false
@@ -176,8 +172,6 @@ final class MediaLibraryViewModel: ObservableObject {
     }
 
     var mediaAlbums: [AlbumCellModel] {
-        guard canShowRealData else { return [] }
-
         return sortedLibraryAlbums(visibleLibraryAlbums)
         .map { album in
             let itemCount = filteredItemCount(for: album)
@@ -201,7 +195,7 @@ final class MediaLibraryViewModel: ObservableObject {
     }
 
     var trashAlbum: AlbumCellModel? {
-        guard canShowRealData, let album = albums.first(where: { $0.kind == .trash }) else {
+        guard let album = albums.first(where: { $0.kind == .trash }) else {
             return nil
         }
 
@@ -222,7 +216,7 @@ final class MediaLibraryViewModel: ObservableObject {
     }
 
     var archiveAlbum: AlbumCellModel? {
-        guard canShowRealData, let album = albums.first(where: { $0.kind == .archive }) else {
+        guard let album = albums.first(where: { $0.kind == .archive }) else {
             return nil
         }
 
@@ -311,11 +305,6 @@ final class MediaLibraryViewModel: ObservableObject {
         return items(for: album)
     }
 
-    func mediaItems(for albumID: UUID, limit: Int) -> [VaultItem] {
-        guard let album = album(for: albumID) else { return [] }
-        return items(for: album, limit: limit)
-    }
-
     func mediaItemsPage(for albumID: UUID, limit: Int) -> MediaItemsPage {
         guard let album = album(for: albumID) else {
             return MediaItemsPage(items: [], totalCount: 0)
@@ -330,11 +319,6 @@ final class MediaLibraryViewModel: ObservableObject {
         #else
         return itemsPage(for: album, limit: limit)
         #endif
-    }
-
-    func mediaItemCount(for albumID: UUID) -> Int {
-        guard let album = album(for: albumID) else { return 0 }
-        return filteredItemCount(for: album)
     }
 
     func sortOption(for albumID: UUID) -> AlbumSortOption {
@@ -352,7 +336,6 @@ final class MediaLibraryViewModel: ObservableObject {
 
     private func createAlbum(named name: String, kind: MediaAlbumKind) {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard canShowRealData else { return }
 
         let fallbackName = kind.defaultAlbumName ?? String(localized: "新建相册")
         let resolvedName = availableAlbumName(for: trimmed.isEmpty ? fallbackName : trimmed)
@@ -560,10 +543,6 @@ final class MediaLibraryViewModel: ObservableObject {
                 DroppedMediaImportSupport.cleanupTemporaryFiles(urls)
             }
         }
-        guard canShowRealData else {
-            cleanupStagedFiles()
-            return
-        }
         guard validateBatchImportCount(urls.count) else {
             cleanupStagedFiles()
             return
@@ -599,10 +578,6 @@ final class MediaLibraryViewModel: ObservableObject {
     func importPickerAssets(_ pickerAssets: [ImportedPickerAsset], directlyInto albumID: UUID) {
         let cleanupPickerFiles = {
             SystemPhotoImporterSheet.cleanupTemporaryFiles(for: pickerAssets)
-        }
-        guard canShowRealData else {
-            cleanupPickerFiles()
-            return
         }
         guard !pickerAssets.isEmpty else {
             lastErrorMessage = String(localized: "没有读取到可导入的照片或视频数据。")
@@ -652,7 +627,6 @@ final class MediaLibraryViewModel: ObservableObject {
 
     /// 供内置连拍相机在按下快门前原子预占免费版配额，避免高速连拍突破限额。
     func reserveCaptureQuotaSlot() -> Bool {
-        guard canShowRealData else { return false }
         if SubscriptionManager.shared.currentTier == .fullMember {
             return true
         }
@@ -687,7 +661,6 @@ final class MediaLibraryViewModel: ObservableObject {
                 releaseReservedCaptureQuotaSlot()
             }
         }
-        guard canShowRealData else { return false }
 
         let targetSpace = space
         let storage = fileStorage
@@ -721,7 +694,6 @@ final class MediaLibraryViewModel: ObservableObject {
                 releaseReservedCaptureQuotaSlot()
             }
         }
-        guard canShowRealData else { return false }
 
         let targetSpace = space
         let storage = fileStorage
@@ -747,8 +719,7 @@ final class MediaLibraryViewModel: ObservableObject {
         directlyInto albumID: UUID?,
         fallbackCapturedAt: Date
     ) -> Bool {
-        guard canShowRealData,
-              VaultCryptoService.shared.temporaryExportGeneration(for: space) != nil else {
+        guard VaultCryptoService.shared.temporaryExportGeneration(for: space) != nil else {
             try? fileStorage.removeFile(relativePath: storedFile.relativePath)
             return false
         }
@@ -827,10 +798,6 @@ final class MediaLibraryViewModel: ObservableObject {
             companionVideoURL: companionVideoURL,
             mediaKind: item.mediaKind
         )
-    }
-
-    func exportURL(for itemID: UUID) -> URL? {
-        exportItem(for: itemID)?.stillURL
     }
 
     func prepareExportURLs(
@@ -2036,10 +2003,7 @@ final class MediaLibraryViewModel: ObservableObject {
             }
         }
 
-        guard let limit, sortedItems.count > limit else {
-            return sortedItems
-        }
-        return Array(sortedItems.prefix(limit))
+        return sortedItems
     }
 
     private func itemsPage(for album: VaultAlbum, limit: Int) -> MediaItemsPage {

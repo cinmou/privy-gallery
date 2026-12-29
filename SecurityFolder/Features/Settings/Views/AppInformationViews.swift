@@ -274,22 +274,16 @@ struct AboutAppView: View {
         List {
             Section {
                 PressableAppIconCard()
-                    #if targetEnvironment(macCatalyst)
-                    .listRowInsets(EdgeInsets(top: 12, leading: 16, bottom: 8, trailing: 16))
-                    #else
                     .listRowInsets(EdgeInsets(top: 24, leading: 16, bottom: 20, trailing: 16))
-                    #endif
                     .listRowSeparator(.hidden)
             }
 
             Section {
                 HStack(spacing: 12) {
-                    #if !targetEnvironment(macCatalyst)
                     Image(systemName: "fleuron")
                         .foregroundStyle(.primary)
                         .imageScale(.medium)
                         .frame(width: 29) // 固定宽度防止对齐偏移
-                    #endif
                     
                     Text(String(localized: "当前版本"))
                     

@@ -550,13 +550,6 @@ nonisolated enum QuickEntrySharedHandoff {
         return components.url ?? makeBlankWidgetURL()
     }
 
-    static func makeWidgetURL(for entity: WidgetFacadeAlbumEntity?) -> URL {
-        if let albumID = entity?.albumUUID {
-            return makeFacadeAlbumURL(albumID: albumID)
-        }
-        return makeBlankWidgetURL()
-    }
-
     static func parseTrigger(from url: URL) -> QuickEntryTrigger? {
         guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
               components.scheme?.lowercased() == QuickEntryConstants.urlScheme,

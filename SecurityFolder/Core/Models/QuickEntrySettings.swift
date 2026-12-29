@@ -63,10 +63,6 @@ enum QuickEntrySettingsStore {
         }
     }
 
-    static func space(for albumID: UUID, defaults: UserDefaults = .standard) -> VaultSpaceKind? {
-        loadAlbumSpaces(defaults: defaults)[albumID]
-    }
-
     static func setSpace(
         _ space: VaultSpaceKind,
         for albumID: UUID,

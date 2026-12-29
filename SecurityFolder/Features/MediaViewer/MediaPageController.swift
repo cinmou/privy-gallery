@@ -28,7 +28,6 @@ final class MediaPageController: UIViewController {
     private var imageController: ImagePageController?
     private var videoController: VideoPageController?
     private var livePhotoController: LivePhotoPageController?
-    private var secureContentHost: SecureMediaContentHostView?
     private var loadTask: Task<Void, Never>?
     private var isActive = false
 
@@ -71,15 +70,6 @@ final class MediaPageController: UIViewController {
 
     func applyPlaybackPreferences(rate: Float, isMuted: Bool, isLooping: Bool) {
         videoController?.applyPreferences(rate: rate, isMuted: isMuted, isLooping: isLooping)
-    }
-
-    func handleViewerTap() {
-        if item.mediaKind == .video {
-            onTap?()
-        } else {
-            imageController?.handleViewerTap()
-            livePhotoController?.handleViewerTap()
-        }
     }
 
     func togglePlayback() {
@@ -259,7 +249,6 @@ final class MediaPageController: UIViewController {
             secureHost.autoresizingMask = [.flexibleWidth, .flexibleHeight]
             view.addSubview(secureHost)
             secureHost.embed(child.view)
-            secureContentHost = secureHost
         } else {
             view.addSubview(child.view)
             child.view.frame = view.bounds
@@ -360,10 +349,6 @@ final class LivePhotoPageController: UIViewController {
         fallbackImageView.image = nil
     }
 
-    func handleViewerTap() {
-        onTap?()
-    }
-
     @objc private func singleTapped() {
         onTap?()
     }
@@ -387,6 +372,14 @@ final class LivePhotoPageController: UIViewController {
 }
 
 // MARK: - Secure content host
+
+private final class SecureCanvasTextField: UITextField {
+    override var canBecomeFirstResponder: Bool { false }
+
+    override func becomeFirstResponder() -> Bool {
+        false
+    }
+}
 
 private final class SecureMediaContentHostView: UIView {
     private let secureTextField = SecureCanvasTextField()
@@ -511,10 +504,6 @@ final class ImagePageController: UIViewController, UIScrollViewDelegate {
         imageView.image = nil
     }
 
-    func handleViewerTap() {
-        onTap?()
-    }
-
     func viewForZooming(in scrollView: UIScrollView) -> UIView? {
         imageView
     }
@@ -614,7 +603,6 @@ final class VideoPageController: UIViewController {
     private var rateBeforeFastForward: Float = 1
     private var isFastForwarding = false
     private var isRewinding = false
-    private var fastForwardStartPoint: CGPoint?
     private var longPressSide: PlaybackEdge?
     private var rewindTimer: Timer?
     private var basePlaybackRate: Float = 1
@@ -947,7 +935,6 @@ final class VideoPageController: UIViewController {
     private func endFastForward() {
         guard isFastForwarding else { return }
         isFastForwarding = false
-        fastForwardStartPoint = nil
         if wasPlayingBeforeFastForward {
             player?.rate = rateBeforeFastForward
         }
@@ -974,7 +961,6 @@ final class VideoPageController: UIViewController {
         isRewinding = false
         rewindTimer?.invalidate()
         rewindTimer = nil
-        fastForwardStartPoint = nil
         if wasPlayingBeforeFastForward {
             player?.playImmediately(atRate: rateBeforeFastForward)
         }
@@ -998,8 +984,8 @@ final class VideoPageController: UIViewController {
     @objc private func longPressed(_ gesture: UILongPressGestureRecognizer) {
         switch gesture.state {
         case .began:
-            fastForwardStartPoint = gesture.location(in: view)
-            longPressSide = (fastForwardStartPoint?.x ?? 0) < view.bounds.midX ? .left : .right
+            let point = gesture.location(in: view)
+            longPressSide = point.x < view.bounds.midX ? .left : .right
             switch longPressSide {
             case .left:
                 beginRewind()

@@ -279,15 +279,6 @@ nonisolated private final class VaultCameraSessionEngine: NSObject, AVCaptureFil
         }
     }
 
-    func attachAudioIfNeeded(includeAudio: Bool) {
-        sessionQueue.async { [weak self] in
-            guard let self, self.isConfigured, self.currentMode == .video, !self.movieOutput.isRecording else { return }
-            let hasAudio = self.audioInput != nil
-            guard includeAudio != hasAudio else { return }
-            self.configureSessionLocked(position: self.currentPosition, mode: .video, includeAudio: includeAudio)
-        }
-    }
-
     func toggleCameraPosition(includeAudio: Bool) {
         sessionQueue.async { [weak self] in
             guard let self, !self.movieOutput.isRecording else { return }
@@ -836,11 +827,10 @@ final class VaultCameraController: ObservableObject {
     }
 
     func selectZoomPreset(_ preset: VaultCameraZoomPreset) {
-        guard let capabilities else { return }
+        guard capabilities != nil else { return }
         currentZoomFactor = preset.deviceZoomFactor
         currentDisplayZoomMultiplier = preset.displayZoomMultiplier
         engine.setZoomFactor(preset.deviceZoomFactor, animated: true)
-        _ = capabilities
     }
 
     func beginPinchZoom() {

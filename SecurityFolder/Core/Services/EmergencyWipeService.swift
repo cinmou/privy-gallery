@@ -1,6 +1,5 @@
 import Darwin
 import Foundation
-import UIKit
 
 /// 处理胁迫密码触发后的紧急清空。
 /// 这里会清除本地密钥、媒体密文、加密元数据、备份文件、缩略图缓存、用户偏好和遗留明文元数据文件，

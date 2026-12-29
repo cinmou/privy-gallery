@@ -1,4 +1,3 @@
-import AVFoundation
 import UIKit
 
 final class MediaViewerController: UIViewController {
@@ -886,13 +885,6 @@ final class MediaViewerController: UIViewController {
 
     @objc private func keyClose() {
         closeTapped()
-    }
-}
-
-extension MediaViewerController: UIAdaptivePresentationControllerDelegate {
-    func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
-        isMenuVisible = false
-        scheduleHideControlsIfNeeded(reset: true)
     }
 }
 

@@ -88,10 +88,6 @@ enum AppPasscodeKind: String, CaseIterable, Identifiable {
         }
     }
 
-    func helperText(for space: VaultSpaceKind) -> String {
-        helperText(for: space.title)
-    }
-
     func helperText(for displayName: String) -> String {
         switch self {
         case .fourDigits:

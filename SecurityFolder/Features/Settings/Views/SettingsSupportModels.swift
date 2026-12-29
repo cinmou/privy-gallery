@@ -2,7 +2,6 @@ import Foundation
 
 enum SettingsSidebarDestination: String, Identifiable {
     case membership
-    case preferences
     #if !targetEnvironment(macCatalyst)
     case appIcon
     #endif

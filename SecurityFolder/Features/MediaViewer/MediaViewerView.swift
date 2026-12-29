@@ -1,12 +1,12 @@
 import SwiftUI
 import UIKit
 
-struct MediaViewerView<MenuContent: View>: View {
+struct MediaViewerView: View {
     let items: [VaultItem]
     let initialItemID: UUID
     let policy: MediaViewerSecurePolicy
     let photoTransitionSource: PhotoPreviewTransitionSource?
-    let actions: MediaViewerActions<MenuContent>
+    let actions: MediaViewerActions
     let selectionIDs: Binding<Set<UUID>>?
     let canSelectItem: ((VaultItem) -> Bool)?
     let onDismiss: () -> Void
@@ -16,7 +16,7 @@ struct MediaViewerView<MenuContent: View>: View {
         initialItemID: UUID,
         policy: MediaViewerSecurePolicy,
         photoTransitionSource: PhotoPreviewTransitionSource? = nil,
-        actions: MediaViewerActions<MenuContent>,
+        actions: MediaViewerActions,
         selectionIDs: Binding<Set<UUID>>? = nil,
         canSelectItem: ((VaultItem) -> Bool)? = nil,
         onDismiss: @escaping () -> Void
@@ -32,32 +32,19 @@ struct MediaViewerView<MenuContent: View>: View {
     }
 
     var body: some View {
-        Group {
-            if policy.isSecure {
-                SecureUIKitMediaViewerRepresentable(
-                    items: items,
-                    initialItemID: initialItemID,
-                    provider: SecureMediaAssetProvider(),
-                    onDismiss: onDismiss,
-                    onShowDetails: actions.showDetails,
-                    detailInfo: actions.detailInfo,
-                    exportItem: actions.exportItem
-                )
-            } else {
-                UIKitMediaViewerRepresentable(
-                    items: items,
-                    initialItemID: initialItemID,
-                    provider: PlainMediaAssetProvider(),
-                    photoTransitionSource: photoTransitionSource,
-                    onDismiss: onDismiss,
-                    onShowDetails: actions.showDetails,
-                    detailInfo: actions.detailInfo,
-                    exportItem: actions.exportItem,
-                    selectionIDs: selectionIDs,
-                    canSelectItem: canSelectItem
-                )
-            }
-        }
+        UIKitMediaViewerRepresentable(
+            items: items,
+            initialItemID: initialItemID,
+            provider: policy.isSecure ? SecureMediaAssetProvider() : PlainMediaAssetProvider(),
+            protectsMediaContentFromCapture: policy.protectsScreenCapture,
+            photoTransitionSource: policy.isSecure ? nil : photoTransitionSource,
+            onDismiss: onDismiss,
+            onShowDetails: actions.showDetails,
+            detailInfo: actions.detailInfo,
+            exportItem: actions.exportItem,
+            selectionIDs: policy.isSecure ? nil : selectionIDs,
+            canSelectItem: policy.isSecure ? nil : canSelectItem
+        )
         .ignoresSafeArea()
         .background(Color.black.ignoresSafeArea())
         .preferredColorScheme(.dark)
@@ -70,6 +57,7 @@ private struct UIKitMediaViewerRepresentable: UIViewControllerRepresentable {
     let items: [VaultItem]
     let initialItemID: UUID
     let provider: MediaAssetProvider
+    let protectsMediaContentFromCapture: Bool
     let photoTransitionSource: PhotoPreviewTransitionSource?
     let onDismiss: () -> Void
     let onShowDetails: (VaultItem) -> Void
@@ -80,6 +68,7 @@ private struct UIKitMediaViewerRepresentable: UIViewControllerRepresentable {
 
     func makeUIViewController(context: Context) -> MediaViewerController {
         let controller = MediaViewerController(items: items, initialItemID: initialItemID, provider: provider)
+        controller.protectsMediaContentFromCapture = protectsMediaContentFromCapture
         controller.photoTransitionSource = photoTransitionSource
         photoTransitionSource?.canBeginInteractiveDismiss = { [weak controller] in controller?.canInteractivelyDismissPhoto == true }
         controller.onDismiss = onDismiss
@@ -111,86 +100,5 @@ private struct UIKitMediaViewerRepresentable: UIViewControllerRepresentable {
                 }
             }
         )
-    }
-}
-
-private struct SecureUIKitMediaViewerRepresentable: UIViewControllerRepresentable {
-    let items: [VaultItem]
-    let initialItemID: UUID
-    let provider: MediaAssetProvider
-    let onDismiss: () -> Void
-    let onShowDetails: (VaultItem) -> Void
-    let detailInfo: (VaultItem) -> MediaItemDetailInfo?
-    let exportItem: ((VaultItem) -> ExportedMediaItem?)?
-
-    func makeUIViewController(context: Context) -> SecureMediaViewerHostController {
-        let viewer = MediaViewerController(items: items, initialItemID: initialItemID, provider: provider)
-        viewer.onDismiss = onDismiss
-        viewer.onShowDetails = onShowDetails
-        viewer.detailInfo = detailInfo
-        viewer.exportItem = exportItem
-        viewer.protectsMediaContentFromCapture = true
-        return SecureMediaViewerHostController(viewer: viewer)
-    }
-
-    func updateUIViewController(_ uiViewController: SecureMediaViewerHostController, context: Context) {
-        uiViewController.viewer.onDismiss = onDismiss
-        uiViewController.viewer.onShowDetails = onShowDetails
-        uiViewController.viewer.detailInfo = detailInfo
-        uiViewController.viewer.exportItem = exportItem
-    }
-}
-
-private final class SecureMediaViewerHostController: UIViewController {
-    let viewer: MediaViewerController
-
-    init(viewer: MediaViewerController) {
-        self.viewer = viewer
-        super.init(nibName: nil, bundle: nil)
-        modalPresentationStyle = .fullScreen
-    }
-
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
-    }
-
-    override var prefersStatusBarHidden: Bool { true }
-    override var childForStatusBarHidden: UIViewController? { viewer }
-    override var canBecomeFirstResponder: Bool { viewer.canBecomeFirstResponder }
-    override var keyCommands: [UIKeyCommand]? { viewer.keyCommands }
-
-    override func viewDidLoad() {
-        super.viewDidLoad()
-        overrideUserInterfaceStyle = .dark
-        view.backgroundColor = .black
-        configureSecureCanvas()
-        embedViewer()
-    }
-
-    override func viewDidAppear(_ animated: Bool) {
-        super.viewDidAppear(animated)
-        viewer.becomeFirstResponder()
-    }
-
-    private func configureSecureCanvas() {
-        // The secure text-field hack is intentionally not used as the root viewer container.
-        // Media pages protect only their image/video content, while overlays and gestures stay in normal UIKit layers.
-        view.backgroundColor = .black
-    }
-
-    private func embedViewer() {
-        addChild(viewer)
-        viewer.view.translatesAutoresizingMaskIntoConstraints = false
-        viewer.view.backgroundColor = .black
-        view.addSubview(viewer.view)
-
-        NSLayoutConstraint.activate([
-            viewer.view.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            viewer.view.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            viewer.view.topAnchor.constraint(equalTo: view.topAnchor),
-            viewer.view.bottomAnchor.constraint(equalTo: view.bottomAnchor)
-        ])
-
-        viewer.didMove(toParent: self)
     }
 }

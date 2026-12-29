@@ -72,7 +72,6 @@ nonisolated final class BackupOperationRecoveryService: @unchecked Sendable {
         queue.sync {
             removeRecord()
             removeCleanupLog()
-            UserDefaults.standard.removeObject(forKey: AppSettingsKey.lastBackupRecoveryNotice)
         }
     }
 
@@ -88,45 +87,26 @@ nonisolated final class BackupOperationRecoveryService: @unchecked Sendable {
         }
     }
 
-    /// 启动时调用。会清理明确安全的半成品，并返回一条适合展示给用户的说明。
-    func recoverIfNeeded() -> String? {
+    /// 启动时调用，清理未完成导出/导入留下的半成品与临时目录。
+    func recoverIfNeeded() {
         queue.sync {
             cleanupStaleTemporaryDirectories()
 
             guard let record = loadRecord() else {
                 removeCleanupLog()
-                return nil
+                return
             }
             let trackedPaths = allCleanupPaths(for: record)
 
-            // 如果恢复记录指向的半成品已经不存在，说明这次操作大概率已经成功收尾，
-            // 或者残留已经被系统/上次清理移除，这里静默丢弃旧记录即可。
             if shouldSilentlyDiscard(record, trackedPaths: trackedPaths) {
                 removeRecord()
                 removeCleanupLog()
-                return nil
+                return
             }
 
-            switch (record.kind, record.phase) {
-            case (.export, _), (.importOperation, .restoringFiles):
-                cleanup(paths: trackedPaths)
-                removeRecord()
-                removeCleanupLog()
-                return nil
-
-            case (.importOperation, .savingMetadata):
-                // 当前实现里只有在准备或完成写回元数据后才会进入这个阶段，
-                // 若异常中断后已进入该阶段，保留已落盘媒体文件并清理恢复记录。
-                removeRecord()
-                removeCleanupLog()
-                return nil
-
-            case (.importOperation, .writingArchive):
-                cleanup(paths: trackedPaths)
-                removeRecord()
-                removeCleanupLog()
-                return nil
-            }
+            cleanup(paths: trackedPaths)
+            removeRecord()
+            removeCleanupLog()
         }
     }
 

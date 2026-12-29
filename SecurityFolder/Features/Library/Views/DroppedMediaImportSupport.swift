@@ -2,7 +2,6 @@ import Combine
 import Foundation
 import Photos
 import SwiftUI
-import UIKit
 import UniformTypeIdentifiers
 
 extension UTType {
@@ -188,7 +187,7 @@ final class MediaImportFlowController: ObservableObject {
         initialMode: VaultCameraCaptureMode = .photo,
         viewModel: MediaLibraryViewModel
     ) {
-        guard VaultCameraCaptureSupport.isCameraAvailable, viewModel.canShowRealData else { return }
+        guard VaultCameraCaptureSupport.isCameraAvailable else { return }
         guard viewModel.canImportAdditionalItems(1) else { return }
         cameraInitialMode = initialMode
         showingCameraCapture = true
@@ -221,7 +220,7 @@ final class MediaImportFlowController: ObservableObject {
         viewModel: MediaLibraryViewModel
     ) -> Bool {
         isDropTargeted = false
-        guard let targetAlbumID, viewModel.canShowRealData, !viewModel.isDraggingVaultItems,
+        guard let targetAlbumID, !viewModel.isDraggingVaultItems,
               !DroppedMediaImportSupport.hasInternalVaultItems(in: providers) else {
             return false
         }

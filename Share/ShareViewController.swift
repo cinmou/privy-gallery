@@ -492,19 +492,14 @@ private struct ShareAttachment {
             let generator = AVAssetImageGenerator(asset: asset)
             generator.appliesPreferredTrackTransform = true
             generator.maximumSize = CGSize(width: maxPixelSize, height: maxPixelSize)
-            let cgImage: CGImage
-            if #available(iOS 18.0, *) {
-                cgImage = try await withCheckedThrowingContinuation { continuation in
-                    generator.generateCGImageAsynchronously(for: .zero) { image, _, error in
-                        if let image {
-                            continuation.resume(returning: image)
-                        } else {
-                            continuation.resume(throwing: error ?? SharedImportError.noReadableItems)
-                        }
+            let cgImage: CGImage = try await withCheckedThrowingContinuation { continuation in
+                generator.generateCGImageAsynchronously(for: .zero) { image, _, error in
+                    if let image {
+                        continuation.resume(returning: image)
+                    } else {
+                        continuation.resume(throwing: error ?? SharedImportError.noReadableItems)
                     }
                 }
-            } else {
-                cgImage = try generator.copyCGImage(at: .zero, actualTime: nil)
             }
             return UIImage(cgImage: cgImage)
         }

@@ -100,9 +100,8 @@ struct AppRootView: View {
     }
 
     #if targetEnvironment(macCatalyst)
-    /// Configure the main macOS window: enforce a sensible minimum size and hide
-    /// the title bar so the sidebar background can extend flush to the top-left
-    /// traffic-light area, matching native Mac app conventions.
+    /// Configure the main macOS window: pick a roomy initial size on first launch
+    /// and hide the title bar so the sidebar extends flush to the traffic lights.
     private func configureMacWindow() {
         for windowScene in UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }) {
             // Free resize: intentionally set NEITHER minimumSize nor maximumSize so
@@ -218,17 +217,13 @@ private final class InteractionCaptureUIView: UIView, UIGestureRecognizerDelegat
         installedWindow = window
         window.addGestureRecognizer(tapRecognizer)
         window.addGestureRecognizer(panRecognizer)
-        if #available(iOS 13.4, *) {
-            window.addGestureRecognizer(hoverRecognizer)
-        }
+        window.addGestureRecognizer(hoverRecognizer)
     }
 
     private func detachRecognizers() {
         installedWindow?.removeGestureRecognizer(tapRecognizer)
         installedWindow?.removeGestureRecognizer(panRecognizer)
-        if #available(iOS 13.4, *) {
-            installedWindow?.removeGestureRecognizer(hoverRecognizer)
-        }
+        installedWindow?.removeGestureRecognizer(hoverRecognizer)
         installedWindow = nil
     }
 

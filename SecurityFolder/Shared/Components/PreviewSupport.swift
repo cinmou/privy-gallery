@@ -1,3 +1,4 @@
+#if DEBUG
 import SwiftUI
 
 enum PreviewSupport {
@@ -6,11 +7,6 @@ enum PreviewSupport {
         let session = AppSessionViewModel()
         session.activeSpace = .spaceA
         return session
-    }
-
-    @MainActor
-    static func settingsViewModel(space: VaultSpaceKind = .spaceA) -> SettingsViewModel {
-        SettingsViewModel(space: space)
     }
 
     @MainActor
@@ -44,3 +40,4 @@ enum PreviewSupport {
         )
     }
 }
+#endif

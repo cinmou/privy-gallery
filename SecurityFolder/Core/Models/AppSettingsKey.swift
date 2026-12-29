@@ -8,7 +8,6 @@ enum AppSettingsKey {
     static let autoLockTimeoutSeconds = "autoLockTimeoutSeconds"
     static let defaultAutoLockTimeoutSeconds = 60
     static let appTheme = "appTheme"
-    static let appLanguage = "appLanguage"
     static let advancedDataProtectionEnabled = "advancedDataProtectionEnabled"
     static let defaultAdvancedDataProtectionEnabled = false
     static let screenPrivacyProtectionEnabled = "screenPrivacyProtectionEnabled"
@@ -29,7 +28,6 @@ enum AppSettingsKey {
     static let spaceBDisplayName = "spaceBDisplayName"
     static let installMarker = "installMarker"
     static let legacySecondary1111CleanupCompleted = "legacySecondary1111CleanupCompleted"
-    static let lastBackupRecoveryNotice = "lastBackupRecoveryNotice"
     static let spaceALibrarySortOption = "spaceALibrarySortOption"
     static let spaceBLibrarySortOption = "spaceBLibrarySortOption"
     static let duplicateScanIncludesSimilarPhotos = "duplicateScanIncludesSimilarPhotos"

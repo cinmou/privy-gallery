@@ -42,14 +42,6 @@ struct AppLockService {
         cryptoService.biometricCapability
     }
 
-    var biometricHardwareAvailable: Bool {
-        biometricCapability.available
-    }
-
-    var biometricUnlockAvailable: Bool {
-        biometricUnlockEnabled && biometricHardwareAvailable
-    }
-
     var biometricUnlockEnabled: Bool {
         if defaults.object(forKey: AppSettingsKey.biometricUnlockEnabled) == nil {
             return AppSettingsKey.defaultBiometricUnlockEnabled

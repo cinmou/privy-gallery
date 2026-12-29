@@ -1,4 +1,3 @@
-import CommonCrypto
 import Compression
 import CryptoKit
 import Foundation
@@ -91,16 +90,6 @@ struct VaultImportResult {
     }
 }
 
-nonisolated struct VaultImportInspectionResult {
-    let mediaItemCount: Int
-
-    static let empty = VaultImportInspectionResult(mediaItemCount: 0)
-
-    func combined(with other: VaultImportInspectionResult) -> VaultImportInspectionResult {
-        VaultImportInspectionResult(mediaItemCount: mediaItemCount + other.mediaItemCount)
-    }
-}
-
 nonisolated struct VaultImportService: Sendable {
     private static let vaultMagic = Data("SVEX".utf8)
     private static let vaultVersion: UInt8 = 2
@@ -116,54 +105,6 @@ nonisolated struct VaultImportService: Sendable {
     private var fileManager: FileManager { FileManager() }
     private let mediaStorage = VaultFileStorageService.shared
     private let metadataStore = EncryptedMetadataStore.shared
-
-    nonisolated func inspectBackupsForImport(
-        from backupURLs: [URL],
-        password: String,
-        onProgress: ((VaultTransferProgress) -> Void)? = nil
-    ) async throws -> VaultImportInspectionResult {
-        guard !backupURLs.isEmpty else {
-            throw VaultImportError.invalidBackupFile
-        }
-
-        let importWorker = Task.detached(priority: .userInitiated) { [self] in
-            let parts = try orderAndValidateBackupParts(backupURLs)
-            #if DEBUG
-            VaultTransferLog.mark("import.inspect.start", "fileCount=\(parts.count)")
-            #endif
-            var combined = VaultImportInspectionResult.empty
-            for (index, part) in parts.enumerated() {
-                let result = try inspectBackupForImportSync(
-                    from: part.url,
-                    password: password,
-                    onProgress: { progress in
-                        let overall = progress.fractionCompleted.map { (Double(index) + $0) / Double(parts.count) }
-                        onProgress?(VaultTransferProgress(
-                            phase: progress.phase,
-                            currentPart: index + 1,
-                            totalParts: parts.count,
-                            currentItem: progress.currentItem,
-                            totalItems: progress.totalItems,
-                            currentBytes: progress.currentBytes,
-                            totalBytes: progress.totalBytes,
-                            message: progress.message,
-                            fractionCompleted: overall
-                        ))
-                    }
-                )
-                combined = combined.combined(with: result)
-            }
-            #if DEBUG
-            VaultTransferLog.mark("import.inspect.complete", "mediaCount=\(combined.mediaItemCount)")
-            #endif
-            return combined
-        }
-        return try await withTaskCancellationHandler {
-            try await importWorker.value
-        } onCancel: {
-            importWorker.cancel()
-        }
-    }
 
     nonisolated func importBackups(
         from backupURLs: [URL],
@@ -281,99 +222,6 @@ nonisolated struct VaultImportService: Sendable {
         } onCancel: {
             importWorker.cancel()
         }
-    }
-
-    nonisolated func inspectBackupForImport(
-        from backupURL: URL,
-        password: String,
-        onProgress: ((VaultTransferProgress) -> Void)? = nil
-    ) async throws -> VaultImportInspectionResult {
-        try await Task.detached(priority: .userInitiated) { [self] in
-            try inspectBackupForImportSync(from: backupURL, password: password, onProgress: onProgress)
-        }.value
-    }
-
-    nonisolated private func inspectBackupForImportSync(
-        from backupURL: URL,
-        password: String,
-        onProgress: ((VaultTransferProgress) -> Void)? = nil
-    ) throws -> VaultImportInspectionResult {
-        let trimmedPassword = password.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedPassword.isEmpty else {
-            throw VaultImportError.emptyPassword
-        }
-
-        emitImportProgress(
-            VaultTransferProgress(
-                phase: .reading,
-                message: String(localized: "正在读取备份文件"),
-                fractionCompleted: nil
-            ),
-            to: onProgress
-        )
-        let didAccess = backupURL.startAccessingSecurityScopedResource()
-        defer {
-            if didAccess {
-                backupURL.stopAccessingSecurityScopedResource()
-            }
-        }
-
-        let tempImportDirectory = try makeTemporaryImportDirectory()
-        defer {
-            try? fileManager.removeItem(at: tempImportDirectory)
-        }
-
-        let archiveURL = tempImportDirectory.appendingPathComponent(UUID().uuidString).appendingPathExtension("archive")
-        try decryptVaultFile(
-            backupURL,
-            password: trimmedPassword,
-            toArchiveURL: archiveURL,
-            onValidationStarted: {
-                emitImportProgress(
-                    VaultTransferProgress(
-                        phase: .validating,
-                        message: String(localized: "正在验证备份"),
-                        fractionCompleted: nil
-                    ),
-                    to: onProgress
-                )
-            },
-            onProgress: { completedBytes, totalBytes, completedChunks, totalChunks in
-                let progress = totalBytes > 0 ? Double(completedBytes) / Double(totalBytes) : 1
-                let message = String.localizedStringWithFormat(
-                    String(localized: "正在解密备份文件（%1$lld / %2$lld）"),
-                    Int64(completedChunks),
-                    Int64(totalChunks)
-                )
-                emitImportProgress(
-                    VaultTransferProgress(
-                        phase: .decrypting,
-                        currentItem: completedChunks,
-                        totalItems: totalChunks,
-                        currentBytes: completedBytes,
-                        totalBytes: totalBytes,
-                        message: message,
-                        fractionCompleted: min(0.06 + progress * 0.34, 0.40)
-                    ),
-                    to: onProgress
-                )
-            }
-        )
-
-        emitImportProgress(
-            VaultTransferProgress(
-                phase: .extracting,
-                message: String(localized: "正在解压备份"),
-                fractionCompleted: nil
-            ),
-            to: onProgress
-        )
-        let archive = try readArchiveHeader(from: archiveURL)
-        let mediaCount = archive.manifest.items.count
-        #if DEBUG
-        VaultTransferLog.mark("import.inspect.manifest", "mediaCount=\(mediaCount) albums=\(archive.manifest.albums.count)")
-        #endif
-        return VaultImportInspectionResult(mediaItemCount: mediaCount)
     }
 
     nonisolated private func prepareImportPart(
@@ -1153,15 +1001,6 @@ nonisolated struct VaultImportService: Sendable {
             throw VaultImportError.invalidBackupFile
         }
         return domain
-    }
-
-    private func skipBytes(_ byteCount: Int64, from handle: FileHandle) throws {
-        var remaining = byteCount
-        while remaining > 0 {
-            let readLength = Int(min(1 * 1_024 * 1_024, remaining))
-            _ = try readData(count: readLength, from: handle)
-            remaining -= Int64(readLength)
-        }
     }
 
     private func availableName(from originalName: String, usedNames: inout Set<String>) -> String {

@@ -20,7 +20,6 @@ struct StoredMediaFile: Sendable {
 enum VaultFileStorageError: LocalizedError {
     case unsupportedType
     case unreadableData
-    case advancedDataProtectionEnabled
 
     var errorDescription: String? {
         switch self {
@@ -28,8 +27,6 @@ enum VaultFileStorageError: LocalizedError {
             return String(localized: "不支持的文件类型。")
         case .unreadableData:
             return String(localized: "无法读取导入的文件数据。")
-        case .advancedDataProtectionEnabled:
-            return String(localized: "安全预览模式已开启，受保护媒体不提供临时解密文件。")
         }
     }
 }

@@ -12,15 +12,4 @@ enum VaultSpaceKind: String, Codable, CaseIterable, Identifiable {
         case .spaceB: String(localized: "空间 B")
         }
     }
-
-    var subtitle: String {
-        switch self {
-        case .spaceA: String(localized: "独立数据与独立密钥")
-        case .spaceB: String(localized: "独立数据与独立密钥")
-        }
-    }
-
-    var allowsFullBackup: Bool {
-        true
-    }
 }

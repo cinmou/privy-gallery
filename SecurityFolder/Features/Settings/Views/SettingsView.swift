@@ -4,7 +4,6 @@ import Photos
 import UIKit
 
 struct SettingsView: View {
-    @ObservedObject var settingsViewModel: SettingsViewModel
     @ObservedObject var session: AppSessionViewModel
     let library: MediaLibraryViewModel
 
@@ -27,8 +26,6 @@ struct SettingsView: View {
     @AppStorage(AppSettingsKey.deleteImportedSystemAssetsAfterImport)
     private var deleteImportedSystemAssetsAfterImport = AppSettingsKey.defaultDeleteImportedSystemAssetsAfterImport
 
-    @AppStorage(AppSettingsKey.lastBackupRecoveryNotice)
-    private var lastBackupRecoveryNotice = ""
     @AppStorage(AppSettingsKey.backupRestoreGuideShown)
     private var backupRestoreGuideShown = false
     #if !targetEnvironment(macCatalyst)
@@ -84,11 +81,9 @@ struct SettingsView: View {
     #endif
 
     init(
-        settingsViewModel: SettingsViewModel,
         session: AppSessionViewModel,
         library: MediaLibraryViewModel
     ) {
-        self.settingsViewModel = settingsViewModel
         self.session = session
         self.library = library
     }
@@ -254,7 +249,6 @@ struct SettingsView: View {
                 backupOperationSheet
             }
             .onAppear {
-                consumeBackupRecoveryNoticeIfNeeded()
                 #if !targetEnvironment(macCatalyst)
                 currentAppIcon = AppIconOption.current
                 #endif
@@ -289,10 +283,10 @@ struct SettingsView: View {
                 trashRetentionDays: $trashRetentionDays,
                 autoLockTimeoutSeconds: $autoLockTimeoutSeconds,
                 themeOptions: ThemeOption.allCases,
-                trashRetentionOptions: settingsViewModel.trashRetentionOptions,
-                autoLockTimeoutOptions: settingsViewModel.autoLockTimeoutOptions,
+                trashRetentionOptions: SettingsOptions.trashRetentionOptions,
+                autoLockTimeoutOptions: SettingsOptions.autoLockTimeoutOptions,
                 autoLockFooterText: autoLockFooterText,
-                autoLockTitle: settingsViewModel.autoLockTitle(for:)
+                autoLockTitle: SettingsOptions.autoLockTitle(for:)
             )
 
             MacSettingsSection {
@@ -360,10 +354,10 @@ struct SettingsView: View {
                 trashRetentionDays: $trashRetentionDays,
                 autoLockTimeoutSeconds: $autoLockTimeoutSeconds,
                 themeOptions: ThemeOption.allCases,
-                trashRetentionOptions: settingsViewModel.trashRetentionOptions,
-                autoLockTimeoutOptions: settingsViewModel.autoLockTimeoutOptions,
+                trashRetentionOptions: SettingsOptions.trashRetentionOptions,
+                autoLockTimeoutOptions: SettingsOptions.autoLockTimeoutOptions,
                 autoLockFooterText: autoLockFooterText,
-                autoLockTitle: settingsViewModel.autoLockTitle(for:),
+                autoLockTitle: SettingsOptions.autoLockTitle(for:),
                 currentAppIconTitle: cameraDisguiseEnabled ? String(localized: "相机") : currentAppIcon.title,
                 onOpenAppIconSettings: {
                     selectedSidebarDestination = .appIcon
@@ -412,50 +406,7 @@ struct SettingsView: View {
                 }
             }
         }
-        #if targetEnvironment(macCatalyst)
-        .scrollContentBackground(.hidden)
-        .background(SettingsAppearance.pageBackground.ignoresSafeArea())
         #endif
-        #endif
-    }
-
-    private var settingsPreferencesDetailView: some View {
-        Group {
-        #if targetEnvironment(macCatalyst)
-        MacSettingsPageContainer {
-            SettingsPreferencesSectionView(
-                appTheme: $appTheme,
-                trashRetentionDays: $trashRetentionDays,
-                autoLockTimeoutSeconds: $autoLockTimeoutSeconds,
-                themeOptions: ThemeOption.allCases,
-                trashRetentionOptions: settingsViewModel.trashRetentionOptions,
-                autoLockTimeoutOptions: settingsViewModel.autoLockTimeoutOptions,
-                autoLockFooterText: autoLockFooterText,
-                autoLockTitle: settingsViewModel.autoLockTitle(for:)
-            )
-        }
-        #else
-        List {
-            SettingsPreferencesSectionView(
-                appTheme: $appTheme,
-                trashRetentionDays: $trashRetentionDays,
-                autoLockTimeoutSeconds: $autoLockTimeoutSeconds,
-                themeOptions: ThemeOption.allCases,
-                trashRetentionOptions: settingsViewModel.trashRetentionOptions,
-                autoLockTimeoutOptions: settingsViewModel.autoLockTimeoutOptions,
-                autoLockFooterText: autoLockFooterText,
-                autoLockTitle: settingsViewModel.autoLockTitle(for:),
-                currentAppIconTitle: cameraDisguiseEnabled ? String(localized: "相机") : currentAppIcon.title,
-                onOpenAppIconSettings: {
-                    selectedSidebarDestination = .appIcon
-                }
-            )
-        }
-        .listStyle(.insetGrouped)
-        #endif
-        }
-        .navigationTitle(String(localized: "偏好设置"))
-        .navigationBarTitleDisplayMode(.inline)
     }
 
     @ViewBuilder
@@ -463,8 +414,6 @@ struct SettingsView: View {
         switch destination {
         case .membership:
             MembershipCenterView()
-        case .preferences:
-            settingsPreferencesDetailView
         #if !targetEnvironment(macCatalyst)
         case .appIcon:
             AppIconSettingsView { option in
@@ -641,7 +590,7 @@ struct SettingsView: View {
             }
             do {
                 let result = try await VaultExportService().exportCurrentSpace(
-                    space: settingsViewModel.space,
+                    space: library.space,
                     password: trimmedPassword,
                     onProgress: { progress in
                         Task { @MainActor in
@@ -759,7 +708,7 @@ struct SettingsView: View {
 
                 let result = try await importService.importBackups(
                     from: selectedImportURLs,
-                    into: settingsViewModel.space,
+                    into: library.space,
                     password: importPassword,
                     maxAllowedTotalMediaCount: maxAllowedCount,
                     currentMediaCount: currentMediaCount,
@@ -773,7 +722,7 @@ struct SettingsView: View {
                     NotificationCenter.default.post(
                         name: .vaultDidRefreshAfterImport,
                         object: nil,
-                        userInfo: ["spaceRawValue": settingsViewModel.space.rawValue]
+                        userInfo: ["spaceRawValue": library.space.rawValue]
                     )
                     pendingBackupResultAlert = .importSucceeded(
                         mediaCount: result.importedMediaCount,
@@ -837,12 +786,6 @@ struct SettingsView: View {
         backupProgressPart = (progress.currentPart, progress.totalParts)
         backupProgressItem = (progress.currentItem, progress.totalItems)
         backupProgressBytes = (progress.currentBytes, progress.totalBytes)
-    }
-
-    private func consumeBackupRecoveryNoticeIfNeeded() {
-        guard !lastBackupRecoveryNotice.isEmpty else { return }
-        backupResultAlert = .failure(title: String(localized: "备份提示"), message: lastBackupRecoveryNotice)
-        lastBackupRecoveryNotice = ""
     }
 
     private var advancedProtectionBinding: Binding<Bool> {
@@ -1016,10 +959,6 @@ private struct LegalInformationView: View {
                 Text(String(localized: "一旦您下载、安装或开始使用本应用，即视为您已充分阅读、理解并同意接受上述隐私政策与免责声明的所有条款约束。"))
             }
         }
-        #if targetEnvironment(macCatalyst)
-        .scrollContentBackground(.hidden)
-        .background(SettingsAppearance.pageBackground.ignoresSafeArea())
-        #endif
         #endif
         }
         .navigationTitle(String(localized: "法律与隐私"))

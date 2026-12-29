@@ -17,12 +17,7 @@ enum AppTab: String, CaseIterable, Identifiable {
 
     var systemImage: String {
         switch self {
-        case .media:
-            if #available(iOS 18.0, *) {
-                "photo.on.rectangle.angled.fill"
-            } else {
-                "photo.on.rectangle.fill"
-            }
+        case .media: "photo.on.rectangle.angled.fill"
         case .lock: "lock.circle.fill"
         case .settings: "gearshape.fill"
         }

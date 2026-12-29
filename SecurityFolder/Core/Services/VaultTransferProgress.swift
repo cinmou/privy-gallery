@@ -3,11 +3,8 @@ import Foundation
 nonisolated struct VaultTransferProgress: Sendable {
     enum Phase: String, Sendable {
         case scanning
-        case planning
-        case archiving
         case compressing
         case encrypting
-        case writingPart
         case reading
         case validating
         case decrypting
@@ -15,7 +12,6 @@ nonisolated struct VaultTransferProgress: Sendable {
         case restoring
         case refreshing
         case completed
-        case cancelled
     }
 
     let phase: Phase
@@ -54,16 +50,10 @@ nonisolated struct VaultTransferProgress: Sendable {
         switch phase {
         case .scanning:
             return String(localized: "正在扫描媒体")
-        case .planning:
-            return String(localized: "正在规划备份分片")
-        case .archiving:
-            return String(localized: "正在写入备份归档")
         case .compressing:
             return String(localized: "正在压缩")
         case .encrypting:
             return String(localized: "正在加密")
-        case .writingPart:
-            return String(localized: "正在写入备份文件")
         case .reading:
             return String(localized: "正在读取备份文件")
         case .validating:
@@ -78,8 +68,6 @@ nonisolated struct VaultTransferProgress: Sendable {
             return String(localized: "正在刷新媒体库")
         case .completed:
             return String(localized: "完成")
-        case .cancelled:
-            return String(localized: "已取消")
         }
     }
 }

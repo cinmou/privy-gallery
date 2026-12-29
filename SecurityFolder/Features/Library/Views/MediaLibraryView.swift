@@ -1,13 +1,10 @@
 import SwiftUI
 import PhotosUI
-import Photos
-import UniformTypeIdentifiers
 import UIKit
 
 #if targetEnvironment(macCatalyst)
 /// macOS 侧栏的间距常量。字号与行高随动态字体缩放，见 `MediaLibraryView` 上的 `@ScaledMetric`。
 private enum MacSidebarMetrics {
-    static let iconSpacing: CGFloat = 8
     static let contentPadding: CGFloat = 0
     static let sectionSpacing: CGFloat = 16
 }
@@ -18,8 +15,6 @@ struct MediaLibraryView: View {
     @ObservedObject private var subscriptionManager = SubscriptionManager.shared
     let adaptiveLayoutMode: AdaptiveLayoutMode
     let hasDeviceHinge: Bool
-    let sidebarBottomAccessory: AnyView?
-    let onOpenSettings: (() -> Void)?
     let embeddedSettingsView: AnyView?
     @AppStorage(AppSettingsKey.advancedDataProtectionEnabled)
     private var advancedDataProtectionEnabled = AppSettingsKey.defaultAdvancedDataProtectionEnabled
@@ -28,9 +23,7 @@ struct MediaLibraryView: View {
 
     #if targetEnvironment(macCatalyst)
     @ScaledMetric(relativeTo: .body) private var macRowHeight: CGFloat = 28
-    @ScaledMetric(relativeTo: .body) private var macIconSide: CGFloat = 20
     @ScaledMetric(relativeTo: .body) private var macTitleSize: CGFloat = 13
-    @ScaledMetric(relativeTo: .body) private var macCountSize: CGFloat = 11
     @ScaledMetric(relativeTo: .body) private var macSymbolSize: CGFloat = 16
     @ScaledMetric(relativeTo: .body) private var macSectionSize: CGFloat = 11
     #endif
@@ -67,15 +60,11 @@ struct MediaLibraryView: View {
         viewModel: MediaLibraryViewModel,
         adaptiveLayoutMode: AdaptiveLayoutMode = .compact,
         hasDeviceHinge: Bool = false,
-        sidebarBottomAccessory: AnyView? = nil,
-        onOpenSettings: (() -> Void)? = nil,
         embeddedSettingsView: AnyView? = nil
     ) {
         self.viewModel = viewModel
         self.adaptiveLayoutMode = adaptiveLayoutMode
         self.hasDeviceHinge = hasDeviceHinge
-        self.sidebarBottomAccessory = sidebarBottomAccessory
-        self.onOpenSettings = onOpenSettings
         self.embeddedSettingsView = embeddedSettingsView
     }
 
@@ -341,71 +330,66 @@ struct MediaLibraryView: View {
         }
     }
 
-    @ViewBuilder
     private var librarySidebar: some View {
-        if viewModel.canShowRealData {
-            VStack(alignment: .leading, spacing: 0) {
-                #if !targetEnvironment(macCatalyst)
-                HStack(spacing: 8) {
-                    Image(systemName: "magnifyingglass")
-                        .foregroundStyle(.secondary)
-                    TextField(String(localized: "搜索当前空间"), text: $spaceSearchQuery.text)
-                        .textFieldStyle(.plain)
-                        .focused($sidebarSearchFocused)
-                        .submitLabel(.search)
-                    if !spaceSearchQuery.text.isEmpty {
-                        Button {
-                            spaceSearchQuery.text = ""
-                        } label: {
-                            Image(systemName: "xmark.circle.fill")
-                                .foregroundStyle(.secondary)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(String(localized: "清除搜索"))
+        VStack(alignment: .leading, spacing: 0) {
+            #if !targetEnvironment(macCatalyst)
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass")
+                    .foregroundStyle(.secondary)
+                TextField(String(localized: "搜索当前空间"), text: $spaceSearchQuery.text)
+                    .textFieldStyle(.plain)
+                    .focused($sidebarSearchFocused)
+                    .submitLabel(.search)
+                if !spaceSearchQuery.text.isEmpty {
+                    Button {
+                        spaceSearchQuery.text = ""
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .foregroundStyle(.secondary)
                     }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(String(localized: "清除搜索"))
                 }
-                .padding(12)
-                .background { sidebarSearchBackground }
-                .padding(.horizontal, usesSystemSidebarRows ? 20 : 16)
-                .padding(.vertical, 8)
+            }
+            .padding(12)
+            .background { sidebarSearchBackground }
+            .padding(.horizontal, usesSystemSidebarRows ? 20 : 16)
+            .padding(.vertical, 8)
+            #endif
+            librarySidebarList
+                .listStyle(.sidebar)
+                #if targetEnvironment(macCatalyst)
+                .searchable(text: $spaceSearchQuery.text, placement: .sidebar,
+                            prompt: String(localized: "搜索当前空间"))
+                .searchFocused($sidebarSearchFocused)
                 #endif
-                librarySidebarList
-                    .listStyle(.sidebar)
-                    #if targetEnvironment(macCatalyst)
-                    .searchable(text: $spaceSearchQuery.text, placement: .sidebar,
-                                prompt: String(localized: "搜索当前空间"))
-                    .searchFocused($sidebarSearchFocused)
-                    #endif
-                    .onChange(of: sidebarSearchFocused) { _, focused in
-                        if focused && !showingSpaceSearch { beginSpaceSearch() }
-                    }
-                    .onChange(of: spaceSearchQuery.text) { _, text in
-                        if !text.isEmpty && !showingSpaceSearch { beginSpaceSearch() }
-                    }
-                    .onReceive(NotificationCenter.default.publisher(for: .vaultDidLock)) { _ in
-                        spaceSearchQuery = MediaSearchQuery()
-                        sidebarSearchFocused = false
-                        showingSpaceSearch = false
-                    }
-                    .scrollContentBackground(.hidden)
-                    .background(Color.clear)
-                    .onDrop(of: viewModel.vaultDropTypeIdentifiers, isTargeted: $importFlow.isDropTargeted) { providers in
-                        importFlow.handleDroppedMedia(providers, targetAlbumID: importAlbumID, viewModel: viewModel)
-                    }
-            }
-            // Keep the overlay always present and drive it with opacity. Inserting/
-            // removing it with `if` during a drag disrupts SwiftUI's drag tracking
-            // on Catalyst, so `isTargeted` would get stuck true (the "Drop to import"
-            // overlay wouldn't disappear when the drag ended off-window).
-            .overlay {
-                DropImportOverlayView()
-                    .opacity(importFlow.isDropTargeted ? 1 : 0)
-                    .animation(.easeInOut(duration: 0.15), value: importFlow.isDropTargeted)
-            }
-            .background(Color.clear)
-        } else {
-            libraryUnavailablePlaceholder
+                .onChange(of: sidebarSearchFocused) { _, focused in
+                    if focused && !showingSpaceSearch { beginSpaceSearch() }
+                }
+                .onChange(of: spaceSearchQuery.text) { _, text in
+                    if !text.isEmpty && !showingSpaceSearch { beginSpaceSearch() }
+                }
+                .onReceive(NotificationCenter.default.publisher(for: .vaultDidLock)) { _ in
+                    spaceSearchQuery = MediaSearchQuery()
+                    sidebarSearchFocused = false
+                    showingSpaceSearch = false
+                }
+                .scrollContentBackground(.hidden)
+                .background(Color.clear)
+                .onDrop(of: viewModel.vaultDropTypeIdentifiers, isTargeted: $importFlow.isDropTargeted) { providers in
+                    importFlow.handleDroppedMedia(providers, targetAlbumID: importAlbumID, viewModel: viewModel)
+                }
         }
+        // Keep the overlay always present and drive it with opacity. Inserting/
+        // removing it with `if` during a drag disrupts SwiftUI's drag tracking
+        // on Catalyst, so `isTargeted` would get stuck true (the "Drop to import"
+        // overlay wouldn't disappear when the drag ended off-window).
+        .overlay {
+            DropImportOverlayView()
+                .opacity(importFlow.isDropTargeted ? 1 : 0)
+                .animation(.easeInOut(duration: 0.15), value: importFlow.isDropTargeted)
+        }
+        .background(Color.clear)
     }
 
     #if targetEnvironment(macCatalyst)
@@ -424,7 +408,6 @@ struct MediaLibraryView: View {
             .labelStyle(.iconOnly)
             .buttonStyle(.borderless)
             .menuIndicator(.hidden)
-            .disabled(!viewModel.canShowRealData)
 
             Menu {
                 librarySortMenuItems
@@ -435,7 +418,6 @@ struct MediaLibraryView: View {
             .buttonStyle(.borderless)
             .menuIndicator(.hidden)
             .accessibilityLabel(String(localized: "排序"))
-            .disabled(!viewModel.canShowRealData)
         }
     }
     #endif
@@ -470,11 +452,7 @@ struct MediaLibraryView: View {
     }
 
     private var sidebarRowInsets: EdgeInsets {
-        #if targetEnvironment(macCatalyst)
         EdgeInsets(top: 4, leading: 12, bottom: 4, trailing: 12)
-        #else
-        EdgeInsets(top: 4, leading: 12, bottom: 4, trailing: 12)
-        #endif
     }
 
     private var usesMacSidebar: Bool {
@@ -534,13 +512,9 @@ struct MediaLibraryView: View {
                 spaceSearchQuery = MediaSearchQuery()
                 sidebarSearchFocused = false
                 showingSpaceSearch = false
-                if let onOpenSettings {
-                    onOpenSettings()
-                } else {
-                    showingEmbeddedSettings = true
-                    embeddedSettingsResetToken = UUID()
-                    selectedAlbumID = nil
-                }
+                showingEmbeddedSettings = true
+                embeddedSettingsResetToken = UUID()
+                selectedAlbumID = nil
             case nil:
                 break
             }
@@ -576,7 +550,7 @@ struct MediaLibraryView: View {
                 sidebarSectionSpacer
                 #endif
             }
-            if usesSplitLayout, embeddedSettingsView != nil || onOpenSettings != nil {
+            if usesSplitLayout, embeddedSettingsView != nil {
                 Section {
                     Group {
                         #if targetEnvironment(macCatalyst)
@@ -608,17 +582,6 @@ struct MediaLibraryView: View {
                     #endif
                 }
             }
-            if let sidebarBottomAccessory {
-                Section {
-                    sidebarBottomAccessory
-                } header: {
-                    #if targetEnvironment(macCatalyst)
-                    EmptyView()
-                    #else
-                    sidebarSectionSpacer
-                    #endif
-                }
-            }
         }
         .listSectionSpacing(sidebarSectionSpacingStyle)
         .listRowSpacing(usesSystemSidebarRows ? 0 : nil)
@@ -633,23 +596,18 @@ struct MediaLibraryView: View {
         }
     }
 
-    @ViewBuilder
     private var libraryListContent: some View {
-        if viewModel.canShowRealData {
-            libraryAlbumList
-                .listStyle(.insetGrouped)
-                .background(platformLibraryBackground.ignoresSafeArea())
-                .onDrop(of: viewModel.vaultDropTypeIdentifiers, isTargeted: $importFlow.isDropTargeted) { providers in
-                    importFlow.handleDroppedMedia(providers, targetAlbumID: importAlbumID, viewModel: viewModel)
-                }
-                .overlay {
-                    DropImportOverlayView()
-                        .opacity(importFlow.isDropTargeted ? 1 : 0)
-                        .animation(.easeInOut(duration: 0.15), value: importFlow.isDropTargeted)
-                }
-        } else {
-            libraryUnavailablePlaceholder
-        }
+        libraryAlbumList
+            .listStyle(.insetGrouped)
+            .background(platformLibraryBackground.ignoresSafeArea())
+            .onDrop(of: viewModel.vaultDropTypeIdentifiers, isTargeted: $importFlow.isDropTargeted) { providers in
+                importFlow.handleDroppedMedia(providers, targetAlbumID: importAlbumID, viewModel: viewModel)
+            }
+            .overlay {
+                DropImportOverlayView()
+                    .opacity(importFlow.isDropTargeted ? 1 : 0)
+                    .animation(.easeInOut(duration: 0.15), value: importFlow.isDropTargeted)
+            }
     }
 
     private var libraryAlbumList: some View {
@@ -706,13 +664,11 @@ struct MediaLibraryView: View {
         ToolbarItem(placement: .topBarTrailing) {
             Menu { libraryImportMenuItems } label: { Label(String(localized: "新建"), systemImage: "plus") }
                 .labelStyle(.iconOnly)
-                .disabled(!viewModel.canShowRealData)
         }
         ToolbarItem(placement: .topBarTrailing) {
             Menu { librarySortMenuItems } label: { Label(String(localized: "排序"), systemImage: "arrow.up.arrow.down") }
                 .labelStyle(.iconOnly)
                 .accessibilityLabel(String(localized: "排序"))
-                .disabled(!viewModel.canShowRealData)
         }
     }
 
@@ -799,19 +755,6 @@ struct MediaLibraryView: View {
             )
             .id("library-empty-detail")
         }
-    }
-
-    private var libraryUnavailablePlaceholder: some View {
-        EmptyStateCard(
-            title: String.localizedStringWithFormat(
-                String(localized: "%@暂无内容"),
-                viewModel.space.title
-            ),
-            message: String(localized: "这个空间保留相同入口，但不会显示真实媒体，也不会保存导入数据。"),
-            systemImage: "photo.on.rectangle.angled"
-        )
-        .padding()
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private var errorAlertBinding: Binding<Bool> {
@@ -941,7 +884,7 @@ struct MediaLibraryView: View {
 
     private func macSidebarSecondaryRow(_ album: AlbumCellModel) -> some View {
         macSidebarRow(
-            systemImage: sidebarSystemImage(for: album),
+            systemImage: album.systemImage,
             title: album.title,
             count: album.subtitle,
             tag: .album(album.id)
@@ -1046,7 +989,7 @@ struct MediaLibraryView: View {
             #else
             if usesSystemSidebarRows {
                 HStack(spacing: 12) {
-                    Image(systemName: sidebarSystemImage(for: album)).frame(width: 54)
+                    Image(systemName: album.systemImage).frame(width: 54)
                     Text(album.title)
                     Spacer()
                     Text(album.subtitle).font(.footnote)
@@ -1060,7 +1003,7 @@ struct MediaLibraryView: View {
                     }
                     .padding(.leading, 24)
                 } icon: {
-                    Image(systemName: sidebarSystemImage(for: album)).frame(width: 24)
+                    Image(systemName: album.systemImage).frame(width: 24)
                 }
             }
             #endif
@@ -1096,7 +1039,6 @@ struct MediaLibraryView: View {
             dropTargetedAlbumID = nil
         }
         if DroppedMediaImportSupport.hasInternalVaultItems(in: providers) {
-            guard viewModel.canShowRealData else { return false }
             let requests = DroppedMediaImportSupport.beginLoadingVaultItemPayloads(from: providers)
             guard !requests.isEmpty else { return false }
             Task {
@@ -1114,17 +1056,6 @@ struct MediaLibraryView: View {
         }
         guard !viewModel.isDraggingVaultItems else { return false }
         return importFlow.handleDroppedMedia(providers, targetAlbumID: targetAlbumID, viewModel: viewModel)
-    }
-
-    private func sidebarSystemImage(for album: AlbumCellModel) -> String {
-        switch album.systemImage {
-        case "archivebox":
-            return "archivebox"
-        case "trash":
-            return "trash"
-        default:
-            return album.systemImage
-        }
     }
 
     @ViewBuilder

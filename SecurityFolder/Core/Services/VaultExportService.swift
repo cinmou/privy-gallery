@@ -1,4 +1,3 @@
-import CommonCrypto
 import Compression
 import CryptoKit
 import Darwin
@@ -46,9 +45,6 @@ enum VaultExportError: LocalizedError {
 struct VaultExportResult {
     let fileURLs: [URL]
     let fileNames: [String]
-
-    var fileURL: URL { fileURLs[0] }
-    var fileName: String { fileNames[0] }
 }
 
 nonisolated private final class VaultExportProgressEmitter: @unchecked Sendable {

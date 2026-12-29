@@ -22,7 +22,6 @@ final class MediaScrubberUIKitView: UIView {
     private var currentTime: Double = 0
     private var bufferedTime: Double = 0
     private var isScrubbing = false
-    private var isProgrammaticUpdate = false
 
     var isTrackingUserScrub: Bool {
         isScrubbing
@@ -38,8 +37,6 @@ final class MediaScrubberUIKitView: UIView {
     }
 
     func update(currentTime: Double, duration: Double, bufferedTime: Double) {
-        isProgrammaticUpdate = true
-        defer { isProgrammaticUpdate = false }
         if !isScrubbing {
             self.currentTime = currentTime
         }
@@ -121,7 +118,7 @@ final class MediaScrubberUIKitView: UIView {
     }
 
     @objc private func handlePan(_ gesture: UIPanGestureRecognizer) {
-        guard allowsSeeking, duration > 0, !isProgrammaticUpdate else { return }
+        guard allowsSeeking, duration > 0 else { return }
         let point = gesture.location(in: trackView)
         let progress = min(max(point.x / max(trackView.bounds.width, 1), 0), 1)
         let time = duration * progress

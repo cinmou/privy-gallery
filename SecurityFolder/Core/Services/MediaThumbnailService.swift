@@ -87,10 +87,6 @@ enum MediaPerformanceLog {
         hash(uuid)
     }
 
-    nonisolated static func keyHash(_ key: NSString) -> String {
-        hash(key as String)
-    }
-
     nonisolated static func beginAlbum(albumID: UUID, itemCount: Int, limit: Int) {
         let albumHash = hash(albumID)
         lock.lock()
@@ -158,7 +154,7 @@ enum MediaPerformanceLog {
     }
 
     nonisolated static func recordThumbnailDiskHit(key: NSString) {
-        mark("thumbnail.diskCache.hit", "key=\(keyHash(key))")
+        mark("thumbnail.diskCache.hit", "key=\(hash(key as String))")
     }
 
     nonisolated static func recordThumbnailMemoryMiss() {
@@ -652,15 +648,10 @@ final class MediaThumbnailService {
             height: size.height * scale
         )
 
-        let cgImage: CGImage?
-        if #available(iOS 18.0, *) {
-            cgImage = await withCheckedContinuation { continuation in
-                generator.generateCGImageAsynchronously(for: .zero) { image, _, _ in
-                    continuation.resume(returning: image)
-                }
+        let cgImage: CGImage? = await withCheckedContinuation { continuation in
+            generator.generateCGImageAsynchronously(for: .zero) { image, _, _ in
+                continuation.resume(returning: image)
             }
-        } else {
-            cgImage = try? generator.copyCGImage(at: .zero, actualTime: nil)
         }
 
         return cgImage.map(UIImage.init(cgImage:))
@@ -876,22 +867,22 @@ final class MediaThumbnailService {
 
     @objc
     private func handleMemoryWarning() {
-        trimOldestCachedThumbnails(removalFraction: 0.65, reason: "memoryWarning")
+        trimOldestCachedThumbnails(removalFraction: 0.65)
     }
 
     @objc
     private func handleDidEnterBackground() {
-        trimOldestCachedThumbnails(removalFraction: 0.2, reason: "didEnterBackground")
+        trimOldestCachedThumbnails(removalFraction: 0.2)
     }
 
     @objc
     private func handleThermalStateDidChange() {
         let thermalState = ProcessInfo.processInfo.thermalState
         guard thermalState == .serious || thermalState == .critical else { return }
-        trimOldestCachedThumbnails(removalFraction: 0.35, reason: "thermalState=\(thermalState.rawValue)")
+        trimOldestCachedThumbnails(removalFraction: 0.35)
     }
 
-    private func trimOldestCachedThumbnails(removalFraction: Double, reason: String) {
+    private func trimOldestCachedThumbnails(removalFraction: Double) {
         let keysToRemove: [NSString] = cacheOrderQueue.sync {
             guard !cacheInsertionOrder.isEmpty else { return [] }
             let removalCount = max(1, Int(Double(cacheInsertionOrder.count) * removalFraction))

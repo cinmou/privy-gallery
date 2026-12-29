@@ -1,32 +1,10 @@
-import Combine
 import Foundation
 
-@MainActor
-final class SettingsViewModel: ObservableObject {
-    let space: VaultSpaceKind
-    let trashRetentionOptions = [7, 15, 30, 60, 90]
-    let autoLockTimeoutOptions = [30, 60, 120, 180, 300, 0]
+enum SettingsOptions {
+    static let trashRetentionOptions = [7, 15, 30, 60, 90]
+    static let autoLockTimeoutOptions = [30, 60, 120, 180, 300, 0]
 
-    init(space: VaultSpaceKind) {
-        self.space = space
-    }
-
-    var items: [SettingsItem] {
-        [
-            SettingsItem(
-                title: String(localized: "整体加密备份"),
-                detail: String(localized: "当前可整体导出当前空间，也可把 `.vault` 备份恢复到当前空间；恢复时会自动避开同名冲突。"),
-                isEnabled: space.allowsFullBackup
-            ),
-            SettingsItem(
-                title: String(localized: "分块文件加密"),
-                detail: String(localized: "导入后的图片、视频和文件都会以分块密文写入沙盒。"),
-                isEnabled: true
-            )
-        ]
-    }
-
-    func autoLockTitle(for seconds: Int) -> String {
+    static func autoLockTitle(for seconds: Int) -> String {
         switch seconds {
         case 0:
             return String(localized: "无")
