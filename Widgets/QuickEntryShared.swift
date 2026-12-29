@@ -328,12 +328,12 @@ nonisolated enum WidgetFacadeStore {
             throw StoreError.appGroupUnavailable
         }
         let fileManager = FileManager.default
-        if !fileManager.fileExists(atPath: directoryURL.path()) {
+        if !fileManager.fileExists(atPath: directoryURL.path(percentEncoded: false)) {
             try fileManager.createDirectory(at: directoryURL, withIntermediateDirectories: true)
         }
         try? fileManager.setAttributes(
             [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication],
-            ofItemAtPath: directoryURL.path()
+            ofItemAtPath: directoryURL.path(percentEncoded: false)
         )
         var resourceValues = URLResourceValues()
         resourceValues.isExcludedFromBackup = true
@@ -360,7 +360,7 @@ nonisolated enum WidgetFacadeStore {
     static func removeAlbumFiles(albumID: UUID, containerURL: URL? = nil) {
         guard let directoryURL = albumDirectoryURL(for: albumID, containerURL: containerURL) else { return }
         let fileManager = FileManager.default
-        if fileManager.fileExists(atPath: directoryURL.path()) {
+        if fileManager.fileExists(atPath: directoryURL.path(percentEncoded: false)) {
             try? fileManager.removeItem(at: directoryURL)
         }
     }
@@ -373,7 +373,7 @@ nonisolated enum WidgetFacadeStore {
     ) {
         let fileManager = FileManager.default
         if let rootURL = facadeAlbumsRootURL(containerURL: containerURL),
-           fileManager.fileExists(atPath: rootURL.path()) {
+           fileManager.fileExists(atPath: rootURL.path(percentEncoded: false)) {
             try? fileManager.removeItem(at: rootURL)
         }
         if let store = defaults ?? appGroupDefaults() {

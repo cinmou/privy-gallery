@@ -172,10 +172,11 @@ final class StreamingEncryptedVideoSource: NSObject, AVAssetResourceLoaderDelega
         let ext = contentType.preferredFilenameExtension ?? "mov"
         let url = URL(string: "secure-memory-video://\(UUID().uuidString).\(ext)")!
         self.asset = AVURLAsset(url: url)
-        self.player = AVPlayer(playerItem: AVPlayerItem(asset: asset))
+        self.player = AVPlayer()
         self.player.allowsExternalPlayback = false
         super.init()
         asset.resourceLoader.setDelegate(self, queue: queue)
+        self.player.replaceCurrentItem(with: AVPlayerItem(asset: asset))
     }
 
     deinit {

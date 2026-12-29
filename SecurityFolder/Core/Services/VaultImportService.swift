@@ -751,8 +751,8 @@ nonisolated struct VaultImportService: Sendable {
 
         let importKey = try deriveImportKey(password: password, salt: salt, rounds: header.kdf.rounds)
 
-        fileManager.createFile(atPath: archiveURL.path(), contents: nil, attributes: [.protectionKey: FileProtectionType.complete])
-        try? fileManager.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: archiveURL.path())
+        fileManager.createFile(atPath: archiveURL.path(percentEncoded: false), contents: nil, attributes: [.protectionKey: FileProtectionType.complete])
+        try? fileManager.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: archiveURL.path(percentEncoded: false))
         let outputHandle = try FileHandle(forWritingTo: archiveURL)
         defer {
             try? outputHandle.close()
@@ -775,7 +775,7 @@ nonisolated struct VaultImportService: Sendable {
             guard chunkIndexData.count == MemoryLayout<UInt32>.size else {
                 throw VaultImportError.invalidBackupFile
             }
-            let chunkIndex = Int(chunkIndexData.withUnsafeBytes { $0.load(as: UInt32.self).bigEndian })
+            let chunkIndex = Int(chunkIndexData.withUnsafeBytes { $0.loadUnaligned(as: UInt32.self).bigEndian })
             guard chunkIndex == expectedChunkIndex else {
                 throw VaultImportError.invalidBackupFile
             }
@@ -887,6 +887,7 @@ nonisolated struct VaultImportService: Sendable {
         var importedAlbumsByOldID: [String: VaultAlbum] = [:]
         var newAlbumIDs = Set<UUID>()
 
+        var nextOrderIndex = (existingAlbums.filter { !$0.isSystemAlbum }.map(\.libraryOrderIndex).max() ?? 1) + 1
         for albumRecord in manifest.albums {
             guard let albumKind = MediaAlbumKind(rawValue: albumRecord.kindRawValue),
                   albumKind == .custom || albumKind == .secureCustom else {
@@ -907,9 +908,10 @@ nonisolated struct VaultImportService: Sendable {
                 coverSymbolName: albumRecord.coverSymbolName,
                 sortOption: AlbumSortOption(rawValue: albumRecord.sortOptionRawValue) ?? .newestFirst,
                 showsCover: albumRecord.showsCover,
-                libraryOrderIndex: nextLibraryOrderIndex(existingAlbums: existingAlbums, importedCount: importedAlbumsByOldID.count),
+                libraryOrderIndex: nextOrderIndex,
                 colorRawValue: albumRecord.colorRawValue
             )
+            nextOrderIndex += 1
             existingAlbums.append(album)
             importedAlbumsByOldID[albumRecord.id] = album
             session.albumIDs[albumRecord.id] = album.id
@@ -963,17 +965,6 @@ nonisolated struct VaultImportService: Sendable {
                 importedAlbum.customOrderedUUIDs = orderedIDs
             } else {
                 importedAlbum.customOrderedUUIDs += orderedIDs
-            }
-        }
-
-        for album in existingAlbums {
-            album.items = []
-        }
-        for item in existingItems {
-            for album in item.albums {
-                if let targetAlbum = existingAlbums.first(where: { $0.id == album.id }) {
-                    targetAlbum.items.append(item)
-                }
             }
         }
 
@@ -1136,12 +1127,12 @@ nonisolated struct VaultImportService: Sendable {
 
     private func readUInt32(from handle: FileHandle) throws -> UInt32 {
         let data = try readData(count: MemoryLayout<UInt32>.size, from: handle)
-        return data.withUnsafeBytes { $0.load(as: UInt32.self).bigEndian }
+        return data.withUnsafeBytes { $0.loadUnaligned(as: UInt32.self).bigEndian }
     }
 
     private func readUInt64(from handle: FileHandle) throws -> UInt64 {
         let data = try readData(count: MemoryLayout<UInt64>.size, from: handle)
-        return data.withUnsafeBytes { $0.load(as: UInt64.self).bigEndian }
+        return data.withUnsafeBytes { $0.loadUnaligned(as: UInt64.self).bigEndian }
     }
 
     private func readString(from handle: FileHandle) throws -> String {
@@ -1188,12 +1179,6 @@ nonisolated struct VaultImportService: Sendable {
             }
             index += 1
         }
-    }
-
-    @MainActor
-    private func nextLibraryOrderIndex(existingAlbums: [VaultAlbum], importedCount: Int) -> Int {
-        let currentMax = existingAlbums.map(\.libraryOrderIndex).max() ?? -1
-        return currentMax + importedCount + 1
     }
 }
 

@@ -1009,6 +1009,7 @@ private struct WidgetFacadeCropView: View {
     @State private var normalizedOffset: CGSize
     @State private var accumulatedNormalizedOffset: CGSize
     @State private var isSaving = false
+    @State private var saveErrorMessage: String?
 
     private let minScale: CGFloat = 1.0
     private let maxScale: CGFloat = 4.0
@@ -1184,6 +1185,19 @@ private struct WidgetFacadeCropView: View {
             }.value
             sourceImage = loaded
         }
+        .alert(
+            String(localized: "保存失败"),
+            isPresented: Binding(
+                get: { saveErrorMessage != nil },
+                set: { if !$0 { saveErrorMessage = nil } }
+            )
+        ) {
+            Button(String(localized: "好"), role: .cancel) {
+                saveErrorMessage = nil
+            }
+        } message: {
+            Text(saveErrorMessage ?? "")
+        }
     }
 
     private func dragGesture(cropSide: CGFloat, imageSize: CGSize) -> some Gesture {
@@ -1265,8 +1279,10 @@ private struct WidgetFacadeCropView: View {
             isSaving = false
             if let updatedItem {
                 onConfirm(updatedItem)
+                dismiss()
+            } else {
+                saveErrorMessage = String(localized: "保存裁剪结果失败，请重试。")
             }
-            dismiss()
         }
     }
 }

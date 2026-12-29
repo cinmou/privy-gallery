@@ -153,6 +153,7 @@ nonisolated private final class PhotoCaptureDelegateProxy: NSObject, AVCapturePh
     private let onPhotoData: (Result<(Data, String, Date), Error>) -> Void
     private let onComplete: (Int64) -> Void
     private let capturedAt = Date()
+    private var didDeliverResult = false
 
     init(
         onPhotoData: @escaping (Result<(Data, String, Date), Error>) -> Void,
@@ -167,6 +168,7 @@ nonisolated private final class PhotoCaptureDelegateProxy: NSObject, AVCapturePh
         didFinishProcessingPhoto photo: AVCapturePhoto,
         error: Error?
     ) {
+        didDeliverResult = true
         if let error {
             onPhotoData(.failure(error))
             return
@@ -183,6 +185,10 @@ nonisolated private final class PhotoCaptureDelegateProxy: NSObject, AVCapturePh
         didFinishCaptureFor resolvedSettings: AVCaptureResolvedPhotoSettings,
         error: Error?
     ) {
+        if !didDeliverResult {
+            didDeliverResult = true
+            onPhotoData(.failure(error ?? VaultFileStorageError.unreadableData))
+        }
         onComplete(resolvedSettings.uniqueID)
     }
 
@@ -211,6 +217,7 @@ nonisolated private final class VaultCameraSessionEngine: NSObject, AVCaptureFil
     private var activePhotoDelegates: [Int64: PhotoCaptureDelegateProxy] = [:]
     private var activeRecordingStartedAt: Date?
     private var discardCurrentRecording = false
+    private var stopSessionAfterRecording = false
 
     var onDeviceUpdated: ((UncheckedDeviceBox, CameraDeviceCapabilities) -> Void)?
     var onSessionStateChanged: ((Bool) -> Void)?
@@ -234,11 +241,20 @@ nonisolated private final class VaultCameraSessionEngine: NSObject, AVCaptureFil
     func stop(discardActiveRecording: Bool) {
         sessionQueue.async { [weak self] in
             guard let self else { return }
+            self.setTorchLocked(.off)
             if self.movieOutput.isRecording {
                 self.discardCurrentRecording = discardActiveRecording
+                self.stopSessionAfterRecording = true
                 self.movieOutput.stopRecording()
+                if discardActiveRecording {
+                    if self.session.isRunning {
+                        self.session.stopRunning()
+                    }
+                    self.stopSessionAfterRecording = false
+                    self.onSessionStateChanged?(false)
+                }
+                return
             }
-            self.setTorchLocked(.off)
             if self.session.isRunning {
                 self.session.stopRunning()
             }
@@ -347,7 +363,11 @@ nonisolated private final class VaultCameraSessionEngine: NSObject, AVCaptureFil
 
     func capturePhoto(flashMode: VaultCameraFlashMode, rotationAngle: CGFloat?) {
         sessionQueue.async { [weak self] in
-            guard let self, self.isConfigured, self.currentMode == .photo, self.session.isRunning else { return }
+            guard let self else { return }
+            guard self.isConfigured, self.currentMode == .photo, self.session.isRunning else {
+                self.onPhotoCaptured?(.failure(VaultFileStorageError.unreadableData))
+                return
+            }
             if let connection = self.photoOutput.connection(with: .video) {
                 if let rotationAngle, connection.isVideoRotationAngleSupported(rotationAngle) {
                     connection.videoRotationAngle = rotationAngle
@@ -390,11 +410,15 @@ nonisolated private final class VaultCameraSessionEngine: NSObject, AVCaptureFil
 
     func startVideoRecording(flashMode: VaultCameraFlashMode, rotationAngle: CGFloat?) {
         sessionQueue.async { [weak self] in
-            guard let self, self.isConfigured, self.currentMode == .video, self.session.isRunning,
-                  !self.movieOutput.isRecording else { return }
+            guard let self else { return }
+            guard self.isConfigured, self.currentMode == .video, self.session.isRunning,
+                  !self.movieOutput.isRecording else {
+                self.onVideoCaptured?(.failure(VaultFileStorageError.unreadableData))
+                return
+            }
 
             guard let outputURL = try? VaultCameraCaptureSupport.makeTemporaryVideoURL() else {
-                self.onError?(String(localized: "无法准备录像临时文件。"))
+                self.onVideoCaptured?(.failure(VaultFileStorageError.unreadableData))
                 return
             }
 
@@ -440,6 +464,15 @@ nonisolated private final class VaultCameraSessionEngine: NSObject, AVCaptureFil
                 VaultCameraCaptureSupport.cleanupTemporaryFile(outputFileURL)
                 return
             }
+            defer {
+                if self.stopSessionAfterRecording {
+                    self.stopSessionAfterRecording = false
+                    if self.session.isRunning {
+                        self.session.stopRunning()
+                    }
+                    self.onSessionStateChanged?(false)
+                }
+            }
             self.setTorchLocked(.off)
             self.onRecordingStateChanged?(false)
 
@@ -459,12 +492,14 @@ nonisolated private final class VaultCameraSessionEngine: NSObject, AVCaptureFil
             }
 
             if recordingSucceeded {
-                self.onVideoCaptured?(.success((outputFileURL, startedAt)))
+                if let onVideoCaptured = self.onVideoCaptured {
+                    onVideoCaptured(.success((outputFileURL, startedAt)))
+                } else {
+                    VaultCameraCaptureSupport.cleanupTemporaryFile(outputFileURL)
+                }
             } else {
                 VaultCameraCaptureSupport.cleanupTemporaryFile(outputFileURL)
-                if let error {
-                    self.onVideoCaptured?(.failure(error))
-                }
+                self.onVideoCaptured?(.failure(error ?? VaultFileStorageError.unreadableData))
             }
         }
     }
@@ -495,7 +530,8 @@ nonisolated private final class VaultCameraSessionEngine: NSObject, AVCaptureFil
         }
 
         // Swap video input if needed.
-        if videoInput?.device.uniqueID != device.uniqueID {
+        let didSwapVideoInput = (videoInput?.device.uniqueID != device.uniqueID)
+        if didSwapVideoInput {
             if let existing = videoInput {
                 session.removeInput(existing)
                 videoInput = nil
@@ -552,7 +588,7 @@ nonisolated private final class VaultCameraSessionEngine: NSObject, AVCaptureFil
         let wideBaseline = Self.wideBaselineFactor(for: device)
         do {
             try device.lockForConfiguration()
-            if !isConfigured || abs(device.videoZoomFactor - wideBaseline) < 0.01 || device.videoZoomFactor < device.minAvailableVideoZoomFactor {
+            if !isConfigured || didSwapVideoInput || device.videoZoomFactor < device.minAvailableVideoZoomFactor {
                 device.videoZoomFactor = min(max(wideBaseline, device.minAvailableVideoZoomFactor), device.maxAvailableVideoZoomFactor)
             }
             if device.isFocusModeSupported(.continuousAutoFocus) {
@@ -826,14 +862,22 @@ final class VaultCameraController: ObservableObject {
         engine.focusAndExpose(at: devicePoint)
     }
 
+    @Published private(set) var isRequestingAudioPermission = false
+
     func capturePhoto() {
-        guard mode == .photo, isSessionRunning else { return }
+        guard mode == .photo, isSessionRunning else {
+            onPhotoCaptureResult?(.failure(VaultFileStorageError.unreadableData))
+            return
+        }
         let captureAngle = rotationCoordinator?.videoRotationAngleForHorizonLevelCapture
         engine.capturePhoto(flashMode: flashMode, rotationAngle: captureAngle)
     }
 
     func toggleVideoRecording() {
-        guard mode == .video, isSessionRunning else { return }
+        guard mode == .video, isSessionRunning else {
+            onVideoCaptureResult?(.failure(VaultFileStorageError.unreadableData))
+            return
+        }
         if isRecording {
             engine.stopVideoRecording(discard: false)
         } else {
@@ -862,7 +906,9 @@ final class VaultCameraController: ObservableObject {
             isMicrophoneMutedByPermission = false
             return true
         case .notDetermined:
+            isRequestingAudioPermission = true
             let granted = await AVCaptureDevice.requestAccess(for: .audio)
+            isRequestingAudioPermission = false
             isMicrophoneMutedByPermission = !granted
             return granted
         case .denied, .restricted:
@@ -919,11 +965,20 @@ final class VaultCameraController: ObservableObject {
 
         engine.onVideoCaptured = { [weak self] result in
             Task { @MainActor [weak self] in
-                guard let self else { return }
+                guard let self else {
+                    if case let .success((url, _)) = result {
+                        VaultCameraCaptureSupport.cleanupTemporaryFile(url)
+                    }
+                    return
+                }
                 if case let .failure(error) = result {
                     self.errorMessage = error.localizedDescription
                 }
-                self.onVideoCaptureResult?(result)
+                if let handler = self.onVideoCaptureResult {
+                    handler(result)
+                } else if case let .success((url, _)) = result {
+                    VaultCameraCaptureSupport.cleanupTemporaryFile(url)
+                }
             }
         }
 

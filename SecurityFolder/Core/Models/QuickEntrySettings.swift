@@ -98,15 +98,7 @@ enum QuickEntrySettingsStore {
             return []
         }
         let publicAlbums = WidgetFacadeStore.loadPublicAlbums(defaults: resolvedSharedDefaults)
-        let publicIDs = Set(publicAlbums.map(\.id))
-
-        var albumSpaces = loadAlbumSpaces(defaults: defaults)
-        let cleaned = albumSpaces.filter { publicIDs.contains($0.key) }
-        if cleaned.count != albumSpaces.count {
-            albumSpaces = cleaned
-            saveAlbumSpaces(cleaned, defaults: defaults)
-        }
-
+        let albumSpaces = loadAlbumSpaces(defaults: defaults)
         return publicAlbums.filter { albumSpaces[$0.id] == space }
     }
 
@@ -170,7 +162,7 @@ enum QuickEntrySettingsStore {
 
         if !hasSurvivingSpace {
             if let rootURL = WidgetFacadeStore.facadeAlbumsRootURL(containerURL: containerURL),
-               FileManager.default.fileExists(atPath: rootURL.path()) {
+               FileManager.default.fileExists(atPath: rootURL.path(percentEncoded: false)) {
                 try? FileManager.default.removeItem(at: rootURL)
             }
             if let resolvedSharedDefaults {
@@ -234,12 +226,13 @@ enum QuickEntrySettingsStore {
     static func resolve(
         trigger: QuickEntryTrigger,
         isSpaceBConfigured: Bool,
-        biometricSettings: BiometricUnlockSettings = BiometricUnlockSettings.load(),
+        biometricSettings: BiometricUnlockSettings? = nil,
         isInnerDisplay: Bool = false,
         supportsDisplaySplit: Bool = false,
         defaults: UserDefaults = .standard
     ) -> ResolvedQuickEntry {
-        let defaultSpace = biometricSettings.resolvedSpace(
+        let resolvedBiometricSettings = biometricSettings ?? BiometricUnlockSettings.load(from: defaults)
+        let defaultSpace = resolvedBiometricSettings.resolvedSpace(
             isInnerDisplay: isInnerDisplay,
             supportsDisplaySplit: supportsDisplaySplit
         )

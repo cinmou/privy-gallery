@@ -668,6 +668,9 @@ final class AppSessionViewModel: ObservableObject {
 
     func clearAllState() {
         cancelAuthentication()
+        autoLockTimer?.cancel()
+        autoLockTimer = nil
+        autoLockSuspensionTokens.removeAll()
         lockService.wipeAllSecurityStateForTesting()
         activeSpace = nil
         flipLockSuppressionTokens.removeAll()

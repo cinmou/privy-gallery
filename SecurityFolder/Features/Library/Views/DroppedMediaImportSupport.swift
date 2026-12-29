@@ -274,9 +274,13 @@ final class MediaImportFlowController: ObservableObject {
         targetAlbumID: UUID?,
         viewModel: MediaLibraryViewModel
     ) {
-        guard case let .success(urls) = result else { return }
-        if let targetAlbumID {
-            viewModel.importFiles(urls, directlyInto: targetAlbumID)
+        switch result {
+        case let .success(urls):
+            if let targetAlbumID {
+                viewModel.importFiles(urls, directlyInto: targetAlbumID)
+            }
+        case let .failure(error):
+            viewModel.lastErrorMessage = error.localizedDescription
         }
     }
 
@@ -356,6 +360,7 @@ private struct MediaImportFlowModifier: ViewModifier {
     let deleteOriginalAfterImport: Bool
     let targetAlbumID: () -> UUID?
     let canPresentImportResult: () -> Bool
+    @State private var pendingDeletePromptAssetIdentifiers: [String]?
 
     func body(content: Content) -> some View {
         content
@@ -400,6 +405,7 @@ private struct MediaImportFlowModifier: ViewModifier {
             }
             #endif
             .onReceive(NotificationCenter.default.publisher(for: .vaultDidLock)) { _ in
+                pendingDeletePromptAssetIdentifiers = nil
                 controller.handleVaultDidLock()
             }
             .onChange(of: viewModel.importResultSummary?.id) { _, _ in
@@ -409,6 +415,13 @@ private struct MediaImportFlowModifier: ViewModifier {
                 )
             }
             .sheet(item: $controller.presentedImportResult, onDismiss: {
+                if let assetIdentifiers = pendingDeletePromptAssetIdentifiers {
+                    pendingDeletePromptAssetIdentifiers = nil
+                    controller.scheduleDeletePromptAfterImport(
+                        assetIdentifiers: assetIdentifiers,
+                        deleteOriginalAfterImport: deleteOriginalAfterImport
+                    )
+                }
                 controller.presentedImportResult = nil
             }) { presented in
                 let summary = presented.summary
@@ -428,18 +441,16 @@ private struct MediaImportFlowModifier: ViewModifier {
 
                         Section {
                             Button(String(localized: "知道了")) {
-                                let assetIdentifiers = presented.importedSystemAssetIdentifiers
                                 controller.showingManagedPhotoImporter = false
                                 controller.presentedImportResult = nil
-                                controller.scheduleDeletePromptAfterImport(
-                                    assetIdentifiers: assetIdentifiers,
-                                    deleteOriginalAfterImport: deleteOriginalAfterImport
-                                )
                             }
                         }
                     }
                     .navigationTitle(String(localized: "导入完成"))
                     .navigationBarTitleDisplayMode(.inline)
+                    .onAppear {
+                        pendingDeletePromptAssetIdentifiers = presented.importedSystemAssetIdentifiers
+                    }
                 }
             }
             .sheet(item: $controller.importedSystemAssetsDeletionPrompt) { prompt in

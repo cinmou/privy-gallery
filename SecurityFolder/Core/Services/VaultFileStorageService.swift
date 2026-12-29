@@ -84,14 +84,12 @@ final class VaultFileStorageService {
             return "VaultStorage/" + vaultStoragePath
         }
 
-        if storedPath.hasPrefix("/") {
-            if let documentsPath = suffixPath(after: "Documents", in: storedPath) {
-                return existingRelativePath(matchingFilenameIn: documentsPath) ?? documentsPath
-            }
-            return storedPath
+        if storedPath.hasPrefix("/"),
+           let documentsPath = suffixPath(after: "Documents", in: storedPath) {
+            return documentsPath
         }
 
-        return existingRelativePath(matchingFilenameIn: storedPath) ?? storedPath
+        return storedPath
     }
 
     nonisolated private func byteCount(at url: URL) -> Int64 {
@@ -253,8 +251,7 @@ final class VaultFileStorageService {
         return relativePath(for: destinationURL)
     }
 
-    nonisolated func albumCoverImage(for relativePath: String) -> UIImage? {
-        let space: VaultSpaceKind = relativePath.split(separator: "/").contains("Space_B") ? .spaceB : .spaceA
+    nonisolated func albumCoverImage(for relativePath: String, space: VaultSpaceKind) -> UIImage? {
         guard let data = try? cryptoService.decryptedData(forEncryptedFileAt: fileURL(for: relativePath), space: space) else {
             return nil
         }
@@ -407,28 +404,6 @@ final class VaultFileStorageService {
         }
 
         return suffixComponents.joined(separator: "/")
-    }
-
-    nonisolated private func existingRelativePath(matchingFilenameIn storedPath: String) -> String? {
-        let filename = URL(fileURLWithPath: storedPath).lastPathComponent
-        guard !filename.isEmpty else {
-            return nil
-        }
-
-        let vaultStorageURL = documentsDirectory.appendingPathComponent("VaultStorage")
-        guard let enumerator = fileManager.enumerator(
-            at: vaultStorageURL,
-            includingPropertiesForKeys: [.isRegularFileKey],
-            options: [.skipsHiddenFiles]
-        ) else {
-            return nil
-        }
-
-        for case let fileURL as URL in enumerator where fileURL.lastPathComponent == filename {
-            return relativePath(for: fileURL)
-        }
-
-        return nil
     }
 
     nonisolated private func activeDirectory(for space: VaultSpaceKind) throws -> URL {

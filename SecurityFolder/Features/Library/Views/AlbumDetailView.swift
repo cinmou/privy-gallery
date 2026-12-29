@@ -78,6 +78,7 @@ struct AlbumDetailView: View {
     @State private var renameText = ""
     @State private var detailItemID: UUID?
     @State private var isPreparingExport = false
+    @State private var exportPreparationTask: Task<Void, Never>?
     @State private var showingExportPreparationSheet = false
     @State private var exportPreparationCompletedCount = 0
     @State private var exportPreparationTotalCount = 0
@@ -263,10 +264,19 @@ struct AlbumDetailView: View {
             exitSelectionMode()
         }
         .onChange(of: viewModel.mediaPresentationRevision) { _, _ in
-            selectedItemIDs.formIntersection(Set(viewModel.items.map(\.id)))
-            if usesSearchResults { matchingItems = [] }
+            let validIDs = Set(viewModel.items.map(\.id))
+            selectedItemIDs.formIntersection(validIDs)
+            if usesSearchResults {
+                matchingItems.removeAll { !validIDs.contains($0.id) }
+            }
         }
         .onReceive(NotificationCenter.default.publisher(for: .vaultDidLock)) { _ in
+            exportPreparationTask?.cancel()
+            exportPreparationTask = nil
+            isPreparingExport = false
+            showingExportPreparationSheet = false
+            pendingSharePayload = nil
+            activeSharePayload = nil
             viewModel.isDraggingVaultItems = false
             searchIsAvailable = false
             matchingItems = []
@@ -766,11 +776,9 @@ struct AlbumDetailView: View {
         switch kind {
         case .allPhotos, .allVideos:
             return String(localized: "移到回收站")
-        case .custom:
+        case .custom, .secureCustom:
             return String(localized: "移出相册")
         case .secureLibrary:
-            return String(localized: "永久删除")
-        case .secureCustom:
             return String(localized: "永久删除")
         case .trash:
             return String(localized: "彻底删除")
@@ -780,7 +788,7 @@ struct AlbumDetailView: View {
     }
 
     private var deleteButtonTitle: String {
-        if viewModel.album(for: albumID)?.kind.isSecure == true {
+        if viewModel.album(for: albumID)?.kind == .secureLibrary {
             return String(localized: "永久删除")
         }
         return destructiveTitle == String(localized: "移出相册")
@@ -1146,17 +1154,12 @@ struct AlbumDetailView: View {
             message = String(localized: "这些项目将被永久删除，无法从回收站恢复。")
             confirmTitle = String(localized: "彻底删除")
             kind = .permanentlyDelete
-        case .custom:
+        case .custom, .secureCustom:
             title = String(localized: "移出相册？")
             message = String(localized: "这些项目只会从当前相册移出，不会删除原始媒体。")
             confirmTitle = String(localized: "移出")
             kind = .removeFromAlbum
         case .secureLibrary:
-            title = String(localized: "永久删除所选项目？")
-            message = String(localized: "所选媒体将从设备本地永久删除，不会进入回收站，且无法恢复。")
-            confirmTitle = String(localized: "永久删除")
-            kind = .permanentlyDelete
-        case .secureCustom:
             title = String(localized: "永久删除所选项目？")
             message = String(localized: "所选媒体将从设备本地永久删除，不会进入回收站，且无法恢复。")
             confirmTitle = String(localized: "永久删除")
@@ -1326,14 +1329,27 @@ struct AlbumDetailView: View {
             showingExportPreparationSheet = true
         }
 
-        Task {
+        exportPreparationTask?.cancel()
+        exportPreparationTask = Task {
+            defer {
+                progressSheetTask.cancel()
+                isPreparingExport = false
+                exportPreparationTask = nil
+            }
             let result = await viewModel.prepareExportURLs(for: itemIDs) { completed, total in
                 exportPreparationCompletedCount = completed
                 exportPreparationTotalCount = total
             }
 
-            progressSheetTask.cancel()
-            isPreparingExport = false
+            guard !Task.isCancelled else {
+                for item in result.items {
+                    for url in item.allURLs {
+                        VaultFileStorageService.shared.clearDecryptedTemporaryURLIfManaged(url)
+                    }
+                }
+                showingExportPreparationSheet = false
+                return
+            }
 
             if result.failedCount > 0 {
                 viewModel.lastErrorMessage = result.items.isEmpty
@@ -1648,11 +1664,15 @@ private final class SecureMediaListViewController: UIViewController, UITableView
 
     func tableView(_ tableView: UITableView, leadingSwipeActionsConfigurationForRowAt indexPath: IndexPath) -> UISwipeActionsConfiguration? {
         guard let item = items[safe: indexPath.row] else { return nil }
-        let delete = UIContextualAction(style: .destructive, title: String(localized: "永久删除")) { [weak self] _, _, completion in
+        let title = albumKind == .secureCustom
+            ? String(localized: "移出相册")
+            : String(localized: "永久删除")
+        let iconName = albumKind == .secureCustom ? "folder.badge.minus" : "trash"
+        let delete = UIContextualAction(style: .destructive, title: title) { [weak self] _, _, completion in
             self?.onDeleteItem?(item)
             completion(true)
         }
-        delete.image = UIImage(systemName: "trash")
+        delete.image = UIImage(systemName: iconName)
         return UISwipeActionsConfiguration(actions: [delete])
     }
 
@@ -1859,9 +1879,19 @@ private final class SecureMediaListViewController: UIViewController, UITableView
         autoScrollDirection = nextDirection
         autoScrollSpeed = max(2, pow(edgeDistance / threshold, 1.35) * 16)
         guard autoScrollDisplayLink == nil else { return }
-        let displayLink = CADisplayLink(target: self, selector: #selector(handleAutoScrollTick))
+        let proxy = WeakDisplayLinkTarget { [weak self] in
+            self?.handleAutoScrollTick()
+        }
+        let displayLink = CADisplayLink(target: proxy, selector: #selector(WeakDisplayLinkTarget.tick))
         displayLink.add(to: .main, forMode: .common)
         autoScrollDisplayLink = displayLink
+    }
+
+    override func didMove(toParent parent: UIViewController?) {
+        super.didMove(toParent: parent)
+        if parent == nil {
+            stopAutoScroll()
+        }
     }
 
     @objc private func handleAutoScrollTick() {
@@ -2082,6 +2112,7 @@ private final class ZoomableMediaGridViewController: UIViewController, UICollect
     private weak var pinchGesture: UIPinchGestureRecognizer?
     private var lastRenderedItemIDs: [UUID] = []
     private var lastRenderToken: Int = 0
+    private var reconfigureGeneration: Int = 0
     private var autoScrollDisplayLink: CADisplayLink?
     private var autoScrollDirection: AutoScrollDirection?
     private var autoScrollSpeed: CGFloat = 0
@@ -2242,11 +2273,12 @@ private final class ZoomableMediaGridViewController: UIViewController, UICollect
         }
 
         let firstVisible = collectionView.indexPathsForVisibleItems.sorted().first
-        let firstVisibleID = firstVisible.flatMap { items[safe: $0.item]?.id }
+        let firstVisibleID = firstVisible.flatMap { lastRenderedItemIDs[safe: $0.item] }
         let previousY = firstVisible.flatMap { collectionView.layoutAttributesForItem(at: $0)?.frame.minY }.map { $0 - collectionView.contentOffset.y }
 
         lastRenderedItemIDs = nextItemIDs
         lastRenderToken = renderToken
+        reconfigureGeneration &+= 1
         lastPreheatRangeKey = nil
         #if DEBUG
         MediaPerformanceLog.setStage("grid-reloadData")
@@ -2779,9 +2811,19 @@ private final class ZoomableMediaGridViewController: UIViewController, UICollect
         autoScrollDirection = nextDirection
         autoScrollSpeed = max(2, pow(edgeDistance / threshold, 1.35) * 18)
         guard autoScrollDisplayLink == nil else { return }
-        let displayLink = CADisplayLink(target: self, selector: #selector(handleNativeAutoScrollTick))
+        let proxy = WeakDisplayLinkTarget { [weak self] in
+            self?.handleNativeAutoScrollTick()
+        }
+        let displayLink = CADisplayLink(target: proxy, selector: #selector(WeakDisplayLinkTarget.tick))
         displayLink.add(to: .main, forMode: .common)
         autoScrollDisplayLink = displayLink
+    }
+
+    override func didMove(toParent parent: UIViewController?) {
+        super.didMove(toParent: parent)
+        if parent == nil {
+            stopNativeAutoScroll()
+        }
     }
 
     private func schedulePreheatAroundVisibleItems(delay: TimeInterval) {
@@ -2986,10 +3028,12 @@ private final class ZoomableMediaGridViewController: UIViewController, UICollect
             resumePreheatAfterIdle()
             return
         }
-        reconfigureVisibleItemsAfterIdleInBatches(visibleIndexPaths, startIndex: 0)
+        reconfigureGeneration &+= 1
+        reconfigureVisibleItemsAfterIdleInBatches(visibleIndexPaths, startIndex: 0, generation: reconfigureGeneration)
     }
 
-    private func reconfigureVisibleItemsAfterIdleInBatches(_ visibleIndexPaths: [IndexPath], startIndex: Int) {
+    private func reconfigureVisibleItemsAfterIdleInBatches(_ visibleIndexPaths: [IndexPath], startIndex: Int, generation: Int) {
+        guard generation == reconfigureGeneration else { return }
         guard !isGridScrollingOrSuspended else {
             #if DEBUG
             MediaPerformanceLog.mark("thumbnail.uiUpdate.deferred", "reason=scrolling")
@@ -3001,17 +3045,20 @@ private final class ZoomableMediaGridViewController: UIViewController, UICollect
             return
         }
 
+        let itemLimit = min(items.count, collectionView.numberOfItems(inSection: 0))
         let endIndex = min(startIndex + idleVisibleReconfigureBatchSize, visibleIndexPaths.count)
-        let batch = Array(visibleIndexPaths[startIndex..<endIndex])
-        VisibleThumbnailRequestCoordinator.shared.performVisibleRequestPass {
-            collectionView.reconfigureItems(at: batch)
+        let batch = visibleIndexPaths[startIndex..<endIndex].filter { $0.section == 0 && $0.item >= 0 && $0.item < itemLimit }
+        if !batch.isEmpty {
+            VisibleThumbnailRequestCoordinator.shared.performVisibleRequestPass {
+                collectionView.reconfigureItems(at: batch)
+            }
+            #if DEBUG
+            MediaPerformanceLog.mark("thumbnail.uiUpdate.flush", "count=\(batch.count)")
+            #endif
         }
-        #if DEBUG
-        MediaPerformanceLog.mark("thumbnail.uiUpdate.flush", "count=\(batch.count)")
-        #endif
 
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.024) { [weak self] in
-            self?.reconfigureVisibleItemsAfterIdleInBatches(visibleIndexPaths, startIndex: endIndex)
+            self?.reconfigureVisibleItemsAfterIdleInBatches(visibleIndexPaths, startIndex: endIndex, generation: generation)
         }
     }
 
@@ -3553,6 +3600,18 @@ private final class MediaGridCell: UICollectionViewCell {
     override func prepareForReuse() {
         super.prepareForReuse()
         cancelPendingRequest()
+    }
+}
+
+private final class WeakDisplayLinkTarget: NSObject {
+    private let handler: () -> Void
+
+    init(_ handler: @escaping () -> Void) {
+        self.handler = handler
+    }
+
+    @objc func tick() {
+        handler()
     }
 }
 

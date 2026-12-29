@@ -3,6 +3,7 @@ import UniformTypeIdentifiers
 
 struct AlbumCellModel: Identifiable {
     let id: UUID
+    let space: VaultSpaceKind
     let title: String
     let subtitle: String
     let coverTitle: String?

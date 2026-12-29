@@ -11,9 +11,11 @@
 package main
 
 import (
+	"bufio"
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -85,7 +87,8 @@ func main() {
 			fatalf("could not read password: %v", err)
 		}
 	}
-	if strings.TrimSpace(pass) == "" {
+	pass = strings.TrimSpace(pass)
+	if pass == "" {
 		fatalf("password must not be empty")
 	}
 
@@ -239,10 +242,12 @@ func promptPassword() (string, error) {
 		}
 		return string(b), nil
 	}
-	// Non-interactive stdin (e.g. piped): read a single line.
-	var line string
-	_, err := fmt.Scanln(&line)
-	return line, err
+	// Non-interactive stdin (e.g. piped): read a full line so passphrases with spaces work.
+	line, err := bufio.NewReader(os.Stdin).ReadString('\n')
+	if err != nil && (!errors.Is(err, io.EOF) || line == "") {
+		return "", err
+	}
+	return strings.TrimRight(line, "\r\n"), nil
 }
 
 func humanBytes(b int64) string {

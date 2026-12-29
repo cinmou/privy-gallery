@@ -1192,8 +1192,6 @@ struct MediaLibraryView: View {
     private var importAlbumID: UUID? {
         viewModel.albums.first(where: { $0.kind == .allPhotos })?.id
             ?? viewModel.mediaAlbums.first?.id
-            ?? viewModel.trashAlbum?.id
-            ?? viewModel.archiveAlbum?.id
     }
 
     private var usesSplitLayout: Bool {
@@ -1225,7 +1223,8 @@ private struct CoverImageCropView: View {
     var body: some View {
         NavigationStack {
             GeometryReader { proxy in
-                let squareSize = min(proxy.size.width - 32, proxy.size.height - 140)
+                let squareSize = max(1, min(proxy.size.width - 32, proxy.size.height - 140))
+                let baseSize = fittedSize(for: image.size, in: CGSize(width: squareSize, height: squareSize))
 
                 ZStack {
                     Color.black.ignoresSafeArea()
@@ -1236,9 +1235,11 @@ private struct CoverImageCropView: View {
 
                     Image(uiImage: image)
                         .resizable()
-                        .scaledToFit()
+                        .frame(width: baseSize.width, height: baseSize.height)
                         .scaleEffect(scale)
                         .offset(offset)
+                        .frame(width: squareSize, height: squareSize)
+                        .clipped()
                         .gesture(dragGesture.simultaneously(with: magnificationGesture))
 
                     Rectangle()

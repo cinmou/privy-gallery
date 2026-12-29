@@ -369,11 +369,11 @@ struct SystemPhotoImporterSheet: UIViewControllerRepresentable {
                         .appendingPathComponent("SystemPhotoImporter", isDirectory: true)
                     do {
                         try FileManager.default.createDirectory(at: tempDirectory, withIntermediateDirectories: true)
-                        let targetURL = tempDirectory
-                            .appendingPathComponent(UUID().uuidString + "-" + fallbackName)
-                            .appendingPathExtension(contentType.preferredFilenameExtension ?? sourceURL.pathExtension)
+                        let fileExtension = contentType.preferredFilenameExtension ?? sourceURL.pathExtension
+                        let baseURL = tempDirectory.appendingPathComponent(UUID().uuidString + "-" + fallbackName)
+                        let targetURL = fileExtension.isEmpty ? baseURL : baseURL.appendingPathExtension(fileExtension)
 
-                        if FileManager.default.fileExists(atPath: targetURL.path()) {
+                        if FileManager.default.fileExists(atPath: targetURL.path(percentEncoded: false)) {
                             try FileManager.default.removeItem(at: targetURL)
                         }
                         try FileManager.default.copyItem(at: sourceURL, to: targetURL)

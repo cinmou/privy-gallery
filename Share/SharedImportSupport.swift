@@ -2,20 +2,20 @@ import Darwin
 import Foundation
 import UniformTypeIdentifiers
 
-enum SharedImportConstants {
+nonisolated enum SharedImportConstants {
     static let appGroupIdentifier = "group.com.cinmouice.MediaVault"
     static let freeMediaLimit = 20
     static let shareExtensionBatchLimit = 10
 }
 
-enum SharedImportSpace: String, Codable, CaseIterable, Identifiable {
+nonisolated enum SharedImportSpace: String, Codable, CaseIterable, Identifiable, Sendable {
     case spaceA
     case spaceB
 
     var id: String { rawValue }
 }
 
-struct SharedImportAppState: Codable {
+nonisolated struct SharedImportAppState: Codable, Sendable {
     var currentTierRawValue: Int
     var spaceACount: Int
     var spaceBCount: Int
@@ -59,7 +59,7 @@ struct SharedImportAppState: Codable {
     }
 }
 
-struct SharedImportQueueEntry: Codable, Identifiable {
+nonisolated struct SharedImportQueueEntry: Codable, Identifiable, Sendable {
     let id: UUID
     let spaceRawValue: String
     let relativePath: String
@@ -87,7 +87,7 @@ struct SharedImportQueueEntry: Codable, Identifiable {
     }
 }
 
-enum SharedImportError: LocalizedError {
+nonisolated enum SharedImportError: LocalizedError {
     case appGroupUnavailable
     case unsupportedType
     case tooManyItems(limit: Int)
@@ -113,10 +113,11 @@ enum SharedImportError: LocalizedError {
     }
 }
 
-final class SharedImportStore {
+nonisolated final class SharedImportStore: @unchecked Sendable {
     static let shared = SharedImportStore()
 
     private let fileManager = FileManager.default
+    private let sharedDefaults = UserDefaults(suiteName: SharedImportConstants.appGroupIdentifier)
 
     private init() {}
 
@@ -154,10 +155,9 @@ final class SharedImportStore {
         }
 
         if !state.isFullMember {
-            // Count across both spaces so that a free user who has items split
-            // between space A and space B cannot exceed 20 total by using the
-            // share extension into a space that still has headroom individually.
-            let existingCount = state.spaceACount + state.spaceBCount
+            // Count across both spaces plus already-queued entries so that a free user
+            // cannot exceed 20 total by sharing multiple batches before opening the app.
+            let existingCount = state.spaceACount + state.spaceBCount + pendingEntries.count
             guard existingCount < SharedImportConstants.freeMediaLimit,
                   existingCount + itemCount <= SharedImportConstants.freeMediaLimit else {
                 throw SharedImportError.freeLimitExceeded(limit: SharedImportConstants.freeMediaLimit)
@@ -184,13 +184,13 @@ final class SharedImportStore {
         let storedFilename = "\(id.uuidString).\(fileExtension)"
         let destinationURL = try filesDirectory().appendingPathComponent(storedFilename, isDirectory: false)
 
-        if fileManager.fileExists(atPath: destinationURL.path()) {
+        if fileManager.fileExists(atPath: destinationURL.path(percentEncoded: false)) {
             try fileManager.removeItem(at: destinationURL)
         }
         try fileManager.copyItem(at: sourceURL, to: destinationURL)
         try? fileManager.setAttributes(
             [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication],
-            ofItemAtPath: destinationURL.path()
+            ofItemAtPath: destinationURL.path(percentEncoded: false)
         )
 
         var storedCompanionFilename: String?
@@ -199,14 +199,14 @@ final class SharedImportStore {
             let companionExt = resolvedFileExtension(for: .quickTimeMovie, originalFilename: companionFileURL.lastPathComponent)
             let companionName = "\(id.uuidString)-companion.\(companionExt)"
             let companionDest = try filesDirectory().appendingPathComponent(companionName, isDirectory: false)
-            if fileManager.fileExists(atPath: companionDest.path()) {
+            if fileManager.fileExists(atPath: companionDest.path(percentEncoded: false)) {
                 try fileManager.removeItem(at: companionDest)
             }
             do {
                 try fileManager.copyItem(at: companionFileURL, to: companionDest)
                 try? fileManager.setAttributes(
                     [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication],
-                    ofItemAtPath: companionDest.path()
+                    ofItemAtPath: companionDest.path(percentEncoded: false)
                 )
                 storedCompanionFilename = companionName
                 companionDestinationURL = companionDest
@@ -267,11 +267,11 @@ final class SharedImportStore {
 
         for entry in entries {
             if let url = try? fileURL(for: entry),
-               fileManager.fileExists(atPath: url.path()) {
+               fileManager.fileExists(atPath: url.path(percentEncoded: false)) {
                 try? fileManager.removeItem(at: url)
             }
             if let companionURL = try? companionFileURL(for: entry),
-               fileManager.fileExists(atPath: companionURL.path()) {
+               fileManager.fileExists(atPath: companionURL.path(percentEncoded: false)) {
                 try? fileManager.removeItem(at: companionURL)
             }
         }
@@ -279,10 +279,17 @@ final class SharedImportStore {
 
     /// Removes queued plaintext files and shared app state, e.g. during an emergency wipe.
     func wipeAll() {
-        if let root = try? rootDirectory() {
-            try? fileManager.removeItem(at: root)
+        _ = withQueueLock {
+            if let filesDir = try? filesDirectory(),
+               fileManager.fileExists(atPath: filesDir.path(percentEncoded: false)) {
+                try? fileManager.removeItem(at: filesDir)
+            }
+            if let queueFile = try? queueURL(),
+               fileManager.fileExists(atPath: queueFile.path(percentEncoded: false)) {
+                try? fileManager.removeItem(at: queueFile)
+            }
         }
-        defaults?.removePersistentDomain(forName: SharedImportConstants.appGroupIdentifier)
+        defaults?.removeObject(forKey: Keys.appState)
     }
 
     func handleSpaceDeletion(deletedSpace: SharedImportSpace, hasSurvivingSpace: Bool) {
@@ -320,11 +327,11 @@ final class SharedImportStore {
 
             for entry in removed {
                 if let url = try? fileURL(for: entry),
-                   fileManager.fileExists(atPath: url.path()) {
+                   fileManager.fileExists(atPath: url.path(percentEncoded: false)) {
                     try? fileManager.removeItem(at: url)
                 }
                 if let companionURL = try? companionFileURL(for: entry),
-                   fileManager.fileExists(atPath: companionURL.path()) {
+                   fileManager.fileExists(atPath: companionURL.path(percentEncoded: false)) {
                     try? fileManager.removeItem(at: companionURL)
                 }
             }
@@ -334,6 +341,8 @@ final class SharedImportStore {
         if deletedSpace == .spaceA {
             state.spaceACount = state.spaceBCount
             state.spaceBCount = 0
+            state.spaceADisplayName = state.spaceBDisplayName
+            state.spaceBDisplayName = SharedImportAppState.fallback.spaceBDisplayName
             state.isSpaceBConfigured = false
         } else {
             state.spaceBCount = 0
@@ -343,7 +352,7 @@ final class SharedImportStore {
     }
 
     private var defaults: UserDefaults? {
-        UserDefaults(suiteName: SharedImportConstants.appGroupIdentifier)
+        sharedDefaults
     }
 
     private func resolvedFileExtension(for contentType: UTType, originalFilename: String) -> String {
@@ -391,17 +400,20 @@ final class SharedImportStore {
 
     private func withQueueLockThrowing<T>(_ body: () throws -> T) throws -> T {
         let lockURL = try rootDirectory().appendingPathComponent(".queue.lock", isDirectory: false)
-        let fd = lockURL.path.withCString { pathPointer in
+        let fd = lockURL.path(percentEncoded: false).withCString { pathPointer in
             Darwin.open(pathPointer, O_CREAT | O_RDWR, S_IRUSR | S_IWUSR)
         }
         guard fd >= 0 else {
-            return try body()
+            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
         }
         defer {
             _ = flock(fd, LOCK_UN)
             Darwin.close(fd)
         }
-        _ = flock(fd, LOCK_EX)
+        while flock(fd, LOCK_EX) != 0 {
+            if errno == EINTR { continue }
+            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+        }
         return try body()
     }
 
@@ -422,12 +434,12 @@ final class SharedImportStore {
 
     private func ensureDirectory(_ url: URL) throws -> URL {
         var directoryURL = url
-        if !fileManager.fileExists(atPath: directoryURL.path()) {
+        if !fileManager.fileExists(atPath: directoryURL.path(percentEncoded: false)) {
             try fileManager.createDirectory(at: directoryURL, withIntermediateDirectories: true)
         }
         try? fileManager.setAttributes(
             [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication],
-            ofItemAtPath: directoryURL.path()
+            ofItemAtPath: directoryURL.path(percentEncoded: false)
         )
         var resourceValues = URLResourceValues()
         resourceValues.isExcludedFromBackup = true
@@ -440,7 +452,7 @@ final class SharedImportStore {
     }
 }
 
-private extension JSONEncoder {
+nonisolated private extension JSONEncoder {
     static var sharedImportEncoder: JSONEncoder {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
@@ -448,7 +460,7 @@ private extension JSONEncoder {
     }
 }
 
-private extension JSONDecoder {
+nonisolated private extension JSONDecoder {
     static var sharedImportDecoder: JSONDecoder {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601

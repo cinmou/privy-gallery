@@ -93,6 +93,7 @@ final class MediaLibraryViewModel: ObservableObject {
 
     private let metadataStore: EncryptedMetadataStore
     private let fileStorage: VaultFileStorageService
+    private var lockGeneration = 0
     private var activeImportTask: Task<Void, Never>?
     private var reservedCaptureQuotaCount = 0
     private var durationReadAttempts = Set<UUID>()
@@ -134,6 +135,7 @@ final class MediaLibraryViewModel: ObservableObject {
     }
 
     private func handleVaultDidLock() {
+        lockGeneration &+= 1
         activeImportTask?.cancel()
         activeImportTask = nil
         isImportingMedia = false
@@ -153,9 +155,6 @@ final class MediaLibraryViewModel: ObservableObject {
     }
 
     private func breakModelReferenceCycles(albums oldAlbums: [VaultAlbum], items oldItems: [VaultItem]) {
-        for album in oldAlbums {
-            album.items.removeAll()
-        }
         for item in oldItems {
             item.albums.removeAll()
         }
@@ -186,6 +185,7 @@ final class MediaLibraryViewModel: ObservableObject {
 
             return AlbumCellModel(
                 id: album.id,
+                space: space,
                 title: album.displayName,
                 subtitle: itemCountText(itemCount),
                 coverTitle: cover.title,
@@ -208,6 +208,7 @@ final class MediaLibraryViewModel: ObservableObject {
         let trashItems = items.filter(\.isInTrash)
         return AlbumCellModel(
             id: album.id,
+            space: space,
             title: album.displayName,
             subtitle: itemCountText(trashItems.count),
             coverTitle: nil,
@@ -228,6 +229,7 @@ final class MediaLibraryViewModel: ObservableObject {
         let archiveItems = items.filter { $0.isArchived && !$0.isInTrash }
         return AlbumCellModel(
             id: album.id,
+            space: space,
             title: album.displayName,
             subtitle: itemCountText(archiveItems.count),
             coverTitle: nil,
@@ -380,7 +382,6 @@ final class MediaLibraryViewModel: ObservableObject {
         }
 
         let oldCoverPath = targetAlbum.coverImageRelativePath
-        targetAlbum.items.removeAll()
         targetAlbum.coverItemID = nil
         targetAlbum.coverImageRelativePath = nil
         targetAlbum.coverSymbolName = nil
@@ -465,7 +466,6 @@ final class MediaLibraryViewModel: ObservableObject {
         for item in items where item.albums.contains(where: { $0.id == sourceAlbum.id }) {
             item.albums.append(duplicatedAlbum)
         }
-        duplicatedAlbum.items = items.filter { $0.albums.contains(where: { $0.id == duplicatedAlbum.id }) }
         albums.append(duplicatedAlbum)
         saveAndRefresh()
     }
@@ -573,6 +573,7 @@ final class MediaLibraryViewModel: ObservableObject {
             return
         }
 
+        let startLockGeneration = lockGeneration
         startImport(totalCount: urls.count, albumID: albumID, sourceDescription: String(localized: "文件"))
         activeImportTask = Task { @MainActor [weak self] in
             defer { cleanupStagedFiles() }
@@ -583,10 +584,13 @@ final class MediaLibraryViewModel: ObservableObject {
                     directlyInto: albumID,
                     deleteSourceFilesAfterImport: deleteSourceFilesAfterImport
                 )
+                guard self.lockGeneration == startLockGeneration else { return }
                 self.finishImport(with: summary)
             } catch is CancellationError {
+                guard self.lockGeneration == startLockGeneration else { return }
                 self.cancelImportState(message: String(localized: "导入已停止。"))
             } catch {
+                guard self.lockGeneration == startLockGeneration else { return }
                 self.failImport(with: error.localizedDescription)
             }
         }
@@ -614,16 +618,20 @@ final class MediaLibraryViewModel: ObservableObject {
             return
         }
 
+        let startLockGeneration = lockGeneration
         startImport(totalCount: pickerAssets.count, albumID: albumID, sourceDescription: String(localized: "系统相册"))
         activeImportTask = Task { @MainActor [weak self] in
             defer { cleanupPickerFiles() }
             guard let self else { return }
             do {
                 let result = try await self.importPickerAssetPayloads(pickerAssets, directlyInto: albumID)
+                guard self.lockGeneration == startLockGeneration else { return }
                 self.finishImport(with: result.summary, importedSystemAssetIdentifiers: result.importedSystemAssetIdentifiers)
             } catch is CancellationError {
+                guard self.lockGeneration == startLockGeneration else { return }
                 self.cancelImportState(message: String(localized: "导入已停止。"))
             } catch {
+                guard self.lockGeneration == startLockGeneration else { return }
                 self.failImport(with: error.localizedDescription)
             }
         }
@@ -1158,8 +1166,9 @@ final class MediaLibraryViewModel: ObservableObject {
             )
         }
         let storage = fileStorage
+        let startLockGeneration = lockGeneration
 
-        Task {
+        Task { [weak self] in
             let result = await Task.detached(priority: .userInitiated) { () -> (outputs: [DuplicatedOutput], errorMessage: String?) in
                 var outputs: [DuplicatedOutput] = []
                 outputs.reserveCapacity(snapshots.count)
@@ -1188,6 +1197,16 @@ final class MediaLibraryViewModel: ObservableObject {
                     return (outputs, error.localizedDescription)
                 }
             }.value
+
+            guard let self, self.lockGeneration == startLockGeneration else {
+                for output in result.outputs {
+                    try? storage.removeFile(relativePath: output.relativePath)
+                    if let companion = output.companionRelativePath {
+                        try? storage.removeFile(relativePath: companion)
+                    }
+                }
+                return
+            }
 
             if !result.outputs.isEmpty {
                 let albumsByID = Dictionary(uniqueKeysWithValues: albums.map { ($0.id, $0) })
@@ -1542,9 +1561,6 @@ final class MediaLibraryViewModel: ObservableObject {
             }
             item.albums.removeAll()
             items.removeAll { $0.id == item.id }
-            for album in albums {
-                album.items.removeAll { $0.id == item.id }
-            }
         } catch {
             lastErrorMessage = error.localizedDescription
         }

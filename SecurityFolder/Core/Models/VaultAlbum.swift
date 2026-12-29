@@ -13,7 +13,6 @@ final class VaultAlbum: Identifiable, Equatable, Hashable {
     var showsCover: Bool
     var libraryOrderIndex: Int
     var colorRawValue: String?
-    var items: [VaultItem]
 
     init(
         id: UUID = UUID(),
@@ -27,7 +26,6 @@ final class VaultAlbum: Identifiable, Equatable, Hashable {
         customOrderedItemIDs: [UUID] = [],
         showsCover: Bool = false,
         libraryOrderIndex: Int = 0,
-        items: [VaultItem] = [],
         colorRawValue: String? = nil
     ) {
         self.id = id
@@ -41,7 +39,6 @@ final class VaultAlbum: Identifiable, Equatable, Hashable {
         self.customOrderedItemIDs = customOrderedItemIDs.map(\.uuidString)
         self.showsCover = showsCover
         self.libraryOrderIndex = libraryOrderIndex
-        self.items = items
         self.colorRawValue = colorRawValue
     }
 

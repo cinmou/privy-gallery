@@ -97,7 +97,7 @@ struct AppLockService {
                 targetSpace = .spaceA
             }
 
-            let targetSpaceDisplayName = SpaceDisplaySettings.displayName(for: targetSpace)
+            let targetSpaceDisplayName = SpaceDisplaySettings.displayName(for: targetSpace, defaults: defaults)
             guard isPasscodeConfigured(for: targetSpace) else {
                 return .failure(
                     message: String.localizedStringWithFormat(
@@ -131,7 +131,7 @@ struct AppLockService {
         for space: VaultSpaceKind,
         allowCoercionTrigger: Bool = false
     ) -> UnlockAttemptResult {
-        let displayName = SpaceDisplaySettings.displayName(for: space)
+        let displayName = SpaceDisplaySettings.displayName(for: space, defaults: defaults)
         guard isPasscodeConfigured(for: space) else {
             return .failure(
                 message: String.localizedStringWithFormat(
@@ -202,7 +202,7 @@ struct AppLockService {
             return .failure(
                 message: String.localizedStringWithFormat(
                     String(localized: "%@ 还没有设置密码。"),
-                    SpaceDisplaySettings.displayName(for: space)
+                    SpaceDisplaySettings.displayName(for: space, defaults: defaults)
                 )
             )
         }
@@ -302,8 +302,6 @@ struct AppLockService {
         let hasSpaceB = isPasscodeConfigured(for: .spaceB)
 
         if !hasSpaceB {
-            let wasProUnlocked = WidgetFacadeStore.isProUnlocked(defaults: sharedDefaults)
-
             cryptoService.wipeAllPersistentKeys()
             clearCoercionPasscodeStorageForEmergencyWipe()
             VaultFileStorageService.shared.removeSpaceStorageDirectory(for: .spaceA)
@@ -311,9 +309,6 @@ struct AppLockService {
             removeBackupDirectories()
             MediaThumbnailService.shared.clearCache()
             SharedImportStore.shared.handleSpaceDeletion(deletedSpace: .spaceA, hasSurvivingSpace: false)
-            if wasProUnlocked {
-                WidgetFacadeStore.setProUnlocked(true, defaults: sharedDefaults, reloadTimelines: false)
-            }
             QuickEntrySettingsStore.handleSpaceDeletion(
                 deletedSpace: .spaceA,
                 hasSurvivingSpace: false,

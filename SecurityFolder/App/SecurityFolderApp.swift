@@ -78,7 +78,7 @@ struct SecurityFolderApp: App {
         ]
 
         siblingURLs.forEach { url in
-            if fileManager.fileExists(atPath: url.path()) {
+            if fileManager.fileExists(atPath: url.path(percentEncoded: false)) {
                 try? fileManager.removeItem(at: url)
             }
         }
@@ -94,7 +94,7 @@ struct SecurityFolderApp: App {
             temporaryURL.appendingPathComponent(VaultCameraCaptureSupport.stagingDirectoryName, isDirectory: true)
         ]
 
-        for directory in fixedDirectories where fileManager.fileExists(atPath: directory.path()) {
+        for directory in fixedDirectories where fileManager.fileExists(atPath: directory.path(percentEncoded: false)) {
             try? fileManager.removeItem(at: directory)
         }
 

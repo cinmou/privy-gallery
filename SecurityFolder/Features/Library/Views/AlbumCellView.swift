@@ -63,7 +63,7 @@ struct AlbumCellView: View {
             RoundedRectangle(cornerRadius: albumCoverCornerRadius, style: .continuous)
                 .fill(usesSidebarStyle ? Color.clear : platformCardBackground)
             if let coverImageRelativePath = album.coverImageRelativePath {
-                AlbumCoverImageView(relativePath: coverImageRelativePath)
+                AlbumCoverImageView(relativePath: coverImageRelativePath, space: album.space)
             } else if let coverItem = album.coverItem {
                 AlbumCoverThumbnailView(item: coverItem)
             } else if usesSidebarStyle {
@@ -152,6 +152,7 @@ private struct AlbumCoverThumbnailView: View {
 
 private struct AlbumCoverImageView: View {
     let relativePath: String
+    let space: VaultSpaceKind
     @State private var image: UIImage?
 
     var body: some View {
@@ -168,7 +169,7 @@ private struct AlbumCoverImageView: View {
         .clipped()
         .task(id: relativePath) {
             let loadedImage = await Task.detached(priority: .userInitiated) {
-                VaultFileStorageService.shared.albumCoverImage(for: relativePath)
+                VaultFileStorageService.shared.albumCoverImage(for: relativePath, space: space)
             }.value
             guard !Task.isCancelled else { return }
             image = loadedImage

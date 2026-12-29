@@ -630,7 +630,8 @@ struct ChangePasswordView: View {
         case .success:
             presentSuccessAndDismiss()
         case let .failure(message):
-            clearInputForCurrentStage()
+            primaryDraft.reset(kind: selectedKind)
+            stage = .enterPrimaryNew
             presentError(message)
         }
     }

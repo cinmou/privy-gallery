@@ -56,7 +56,7 @@ nonisolated final class VaultBackupFileStore: @unchecked Sendable {
 
         var directoryURL = applicationSupportURL.appendingPathComponent("BackupFiles", isDirectory: true)
         try fileManager.createDirectory(at: directoryURL, withIntermediateDirectories: true)
-        try? fileManager.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: directoryURL.path())
+        try? fileManager.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: directoryURL.path(percentEncoded: false))
         var resourceValues = URLResourceValues()
         resourceValues.isExcludedFromBackup = true
         try? directoryURL.setResourceValues(resourceValues)
@@ -130,7 +130,7 @@ nonisolated final class VaultBackupFileStore: @unchecked Sendable {
                     preferredName: sourceURL.lastPathComponent,
                     in: directoryURL
                 )
-                if fileManager.fileExists(atPath: destinationURL.path()) {
+                if fileManager.fileExists(atPath: destinationURL.path(percentEncoded: false)) {
                     try fileManager.removeItem(at: destinationURL)
                 }
 
@@ -215,7 +215,7 @@ nonisolated final class VaultBackupFileStore: @unchecked Sendable {
         VaultTransferLog.mark("export.backupStore.protection.begin", "index=\(index + 1) bytes=\(bytes)")
         #endif
         do {
-            try fileManager.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: url.path())
+            try fileManager.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: url.path(percentEncoded: false))
             #if DEBUG
             VaultTransferLog.mark("export.backupStore.protection.finish", "index=\(index + 1)")
             #endif
@@ -281,7 +281,7 @@ nonisolated final class VaultBackupFileStore: @unchecked Sendable {
     private func uniqueDestinationURL(preferredName: String, in directoryURL: URL) -> URL {
         let sanitizedName = preferredName.isEmpty ? "PrivyGallery Backup.vault" : preferredName
         let baseURL = directoryURL.appendingPathComponent(sanitizedName)
-        guard fileManager.fileExists(atPath: baseURL.path()) else {
+        guard fileManager.fileExists(atPath: baseURL.path(percentEncoded: false)) else {
             return baseURL
         }
 
@@ -293,7 +293,7 @@ nonisolated final class VaultBackupFileStore: @unchecked Sendable {
                 ? "\(nameWithoutExtension) \(suffix)"
                 : "\(nameWithoutExtension) \(suffix).\(pathExtension)"
             let candidateURL = directoryURL.appendingPathComponent(candidateName)
-            if !fileManager.fileExists(atPath: candidateURL.path()) {
+            if !fileManager.fileExists(atPath: candidateURL.path(percentEncoded: false)) {
                 return candidateURL
             }
             suffix += 1

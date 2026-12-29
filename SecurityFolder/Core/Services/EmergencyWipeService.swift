@@ -70,7 +70,7 @@ struct EmergencyWipeService {
 
         ["BackupFiles", "BackupRecovery"].forEach { directoryName in
             let url = applicationSupportURL.appendingPathComponent(directoryName, isDirectory: true)
-            if fileManager.fileExists(atPath: url.path()) {
+            if fileManager.fileExists(atPath: url.path(percentEncoded: false)) {
                 try? fileManager.removeItem(at: url)
             }
         }

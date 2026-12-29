@@ -63,18 +63,14 @@ struct SettingsView: View {
     @State private var backupProgressItem: (current: Int, total: Int) = (0, 0)
     @State private var backupProgressBytes: (current: Int64, total: Int64) = (0, 0)
     
-    @State private var privacyAuthPassword = ""
+    @State private var authPassword = ""
     @State private var showingAdvancedProtectionAlert = false
-    @State private var exportAuthPassword = ""
-    @State private var importAuthPassword = ""
     @State private var activeAuthPrompt: SettingsAuthPrompt?
-    @State private var authenticationFailureMessage = ""
-    @State private var showingAuthenticationFailureAlert = false
-    @State private var authenticationFailureRequiresLock = false
     @State private var exportPasswordValidationMessage = ""
     @State private var showingExportPasswordValidationAlert = false
     /// 当前导入/导出后台任务，用于中途停止。
     @State private var activeBackupTask: Task<Void, Never>?
+    @State private var backupCancelledByLock = false
     @State private var backupResultAlert: BackupResultAlert?
     /// 等待当前 sheet 完全关闭后再展示的导入/导出结果弹窗。
     @State private var pendingBackupResultAlert: BackupResultAlert?
@@ -138,14 +134,14 @@ struct SettingsView: View {
                 selectedSidebarDestination = nil
             }
             .onReceive(NotificationCenter.default.publisher(for: .vaultDidLock)) { _ in
+                backupCancelledByLock = true
                 activeBackupTask?.cancel()
                 activeBackupTask = nil
                 pendingBackupGuideAction = nil
+                pendingBackupResultAlert = nil
                 resetExportInputs()
                 resetImportInputs()
-                privacyAuthPassword = ""
-                exportAuthPassword = ""
-                importAuthPassword = ""
+                authPassword = ""
                 activeAuthPrompt = nil
             }
             .fileImporter(
@@ -167,7 +163,7 @@ struct SettingsView: View {
                     title: prompt.title,
                     message: prompt.message,
                     kind: currentPromptPasscodeKind,
-                    passcode: binding(for: prompt),
+                    passcode: $authPassword,
                     onCancel: {
                         cancelAuthPrompt(prompt)
                     },
@@ -239,33 +235,13 @@ struct SettingsView: View {
             } message: {
                 Text(String(localized: "启用后，强加密媒体库与强加密相册会使用更严格的内存解密预览链路；普通媒体库的缩略图、封面和点击预览不会受到影响。"))
             }
-            .alert(String(localized: "密码错误"), isPresented: $showingAuthenticationFailureAlert) {
-                Button(String(localized: "知道了"), role: .cancel) {
-                    if authenticationFailureRequiresLock {
-                        authenticationFailureRequiresLock = false
-                        session.lock(withMessage: authenticationFailureMessage)
-                    }
-                }
-            } message: {
-                Text(authenticationFailureMessage)
-            }
             .alert(String(localized: "导出密码无效"), isPresented: $showingExportPasswordValidationAlert) {
                 Button(String(localized: "知道了"), role: .cancel) {}
             } message: {
                 Text(exportPasswordValidationMessage)
             }
             .alert(item: $backupResultAlert) { result in
-                if result.shouldTerminateApplication {
-                    return Alert(
-                        title: Text(result.title),
-                        message: Text(result.message),
-                        dismissButton: .default(Text(result.dismissTitle)) {
-                            requestTerminateApplication()
-                        }
-                    )
-                }
-
-                return Alert(
+                Alert(
                     title: Text(result.title),
                     message: Text(result.message),
                     dismissButton: .default(Text(result.dismissTitle))
@@ -533,7 +509,7 @@ struct SettingsView: View {
 
     private var privacySettingsRow: some View {
         settingsNavigationRow(String(localized: "隐私与安全")) {
-            privacyAuthPassword = ""
+            authPassword = ""
             activeAuthPrompt = .privacy
         }
     }
@@ -594,68 +570,30 @@ struct SettingsView: View {
         .buttonStyle(.plain)
     }
 
-    private func authenticateForPrivacySettings() {
+    private func authenticate(for prompt: SettingsAuthPrompt) {
+        let enteredPasscode = authPassword
+        authPassword = ""
         guard let activeSpace = session.activeSpace else {
             settingsStatusMessage = String(localized: "当前没有已解锁空间。")
-            privacyAuthPassword = ""
+            if prompt == .import { selectedImportURLs = [] }
             return
         }
 
-        let result = AppLockService().validate(passcode: privacyAuthPassword, for: activeSpace)
-        privacyAuthPassword = ""
+        let result = session.validatePasscode(enteredPasscode, for: activeSpace)
         switch result {
         case .success:
-            selectedSidebarDestination = .privacy
+            switch prompt {
+            case .privacy:
+                selectedSidebarDestination = .privacy
+            case .export:
+                resetExportInputs()
+                showingExportAlert = true
+            case .import:
+                showingImportAlert = true
+            }
         case let .failure(message):
             settingsStatusMessage = String(localized: "密码错误，应用已锁定。")
-            authenticationFailureMessage = message
-            authenticationFailureRequiresLock = false
-            showingAuthenticationFailureAlert = false
-            session.lock(withMessage: message)
-        }
-    }
-    
-    private func authenticateForExport() {
-        guard let activeSpace = session.activeSpace else {
-            settingsStatusMessage = String(localized: "当前没有已解锁空间。")
-            exportAuthPassword = ""
-            return
-        }
-
-        let result = AppLockService().validate(passcode: exportAuthPassword, for: activeSpace)
-        exportAuthPassword = ""
-        switch result {
-        case .success:
-            resetExportInputs()
-            showingExportAlert = true
-        case let .failure(message):
-            settingsStatusMessage = String(localized: "密码错误，应用已锁定。")
-            authenticationFailureMessage = message
-            authenticationFailureRequiresLock = false
-            showingAuthenticationFailureAlert = false
-            session.lock(withMessage: message)
-        }
-    }
-    
-    private func authenticateForImport() {
-        guard let activeSpace = session.activeSpace else {
-            settingsStatusMessage = String(localized: "当前没有已解锁空间。")
-            importAuthPassword = ""
-            selectedImportURLs = []
-            return
-        }
-
-        let result = AppLockService().validate(passcode: importAuthPassword, for: activeSpace)
-        importAuthPassword = ""
-        switch result {
-        case .success:
-            showingImportAlert = true
-        case let .failure(message):
-            settingsStatusMessage = String(localized: "密码错误，应用已锁定。")
-            selectedImportURLs = []
-            authenticationFailureMessage = message
-            authenticationFailureRequiresLock = false
-            showingAuthenticationFailureAlert = false
+            if prompt == .import { selectedImportURLs = [] }
             session.lock(withMessage: message)
         }
     }
@@ -682,18 +620,23 @@ struct SettingsView: View {
             return
         }
 
+        backupCancelledByLock = false
         exportingVault = true
         settingsStatusMessage = nil
         updateBackupProgress(VaultTransferProgress(phase: .scanning, message: String(localized: "正在准备导出"), fractionCompleted: 0))
 
-        let backgroundTaskID = beginBackupBackgroundTask(named: "PrivyGallery.VaultExport")
+        let backgroundTask = BackupBackgroundTaskToken(name: "PrivyGallery.VaultExport") {
+            Task { @MainActor in
+                activeBackupTask?.cancel()
+            }
+        }
         let flipLockSuppressionToken = UUID()
         session.setFlipLockSuppressed(true, token: flipLockSuppressionToken)
         activeBackupTask = Task {
             defer {
                 Task { @MainActor in
                     session.setFlipLockSuppressed(false, token: flipLockSuppressionToken)
-                    endBackupBackgroundTask(backgroundTaskID)
+                    backgroundTask.end()
                 }
             }
             do {
@@ -719,27 +662,24 @@ struct SettingsView: View {
                     ))
                     pendingBackupResultAlert = .backupSaved(fileCount: result.fileURLs.count)
                     UINotificationFeedbackGenerator().notificationOccurred(.success)
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-                        waitingForBackupProgressDismissal = true
-                        exportingVault = false
-                    }
                 }
+                try? await Task.sleep(for: .milliseconds(250))
             } catch is CancellationError {
                 await MainActor.run {
-                    pendingBackupResultAlert = .exportStopped
-                    waitingForBackupProgressDismissal = true
-                    exportingVault = false
+                    if !backupCancelledByLock {
+                        pendingBackupResultAlert = .exportStopped
+                    }
                 }
             } catch let error as VaultExportError {
                 await MainActor.run {
                     switch error {
                     case .cancelled:
-                        pendingBackupResultAlert = .exportStopped
+                        if !backupCancelledByLock {
+                            pendingBackupResultAlert = .exportStopped
+                        }
                     default:
                         pendingBackupResultAlert = .failure(title: String(localized: "导出失败"), message: error.localizedDescription)
                     }
-                    waitingForBackupProgressDismissal = true
-                    exportingVault = false
                 }
             } catch {
                 await MainActor.run {
@@ -747,12 +687,12 @@ struct SettingsView: View {
                         title: String(localized: "导出失败"),
                         message: error.localizedDescription.isEmpty ? String(localized: "备份文件生成失败，请重试。") : error.localizedDescription
                     )
-                    waitingForBackupProgressDismissal = true
-                    exportingVault = false
                 }
             }
 
             await MainActor.run {
+                waitingForBackupProgressDismissal = true
+                exportingVault = false
                 activeBackupTask = nil
                 resetExportInputs()
                 consumePendingBackupPresentation()
@@ -792,18 +732,23 @@ struct SettingsView: View {
             return
         }
 
+        backupCancelledByLock = false
         importingVault = true
         settingsStatusMessage = nil
         updateBackupProgress(VaultTransferProgress(phase: .reading, message: String(localized: "正在打开备份文件"), fractionCompleted: 0))
 
-        let backgroundTaskID = beginBackupBackgroundTask(named: "PrivyGallery.VaultImport")
+        let backgroundTask = BackupBackgroundTaskToken(name: "PrivyGallery.VaultImport") {
+            Task { @MainActor in
+                activeBackupTask?.cancel()
+            }
+        }
         let flipLockSuppressionToken = UUID()
         session.setFlipLockSuppressed(true, token: flipLockSuppressionToken)
         activeBackupTask = Task {
             defer {
                 Task { @MainActor in
                     session.setFlipLockSuppressed(false, token: flipLockSuppressionToken)
-                    endBackupBackgroundTask(backgroundTaskID)
+                    backgroundTask.end()
                 }
             }
             do {
@@ -845,13 +790,17 @@ struct SettingsView: View {
                 }
             } catch is CancellationError {
                 await MainActor.run {
-                    pendingBackupResultAlert = .importStopped
+                    if !backupCancelledByLock {
+                        pendingBackupResultAlert = .importStopped
+                    }
                 }
             } catch let error as VaultImportError {
                 await MainActor.run {
                     switch error {
                     case .cancelled:
-                        pendingBackupResultAlert = .importStopped
+                        if !backupCancelledByLock {
+                            pendingBackupResultAlert = .importStopped
+                        }
                     case .exceedsFreeMediaLimit:
                         settingsStatusMessage = error.localizedDescription
                         shouldOpenMembershipAfterBackupDismissal = true
@@ -874,25 +823,6 @@ struct SettingsView: View {
                 consumePendingBackupPresentation()
             }
         }
-    }
-
-    private func beginBackupBackgroundTask(named name: String) -> UIBackgroundTaskIdentifier {
-        var taskID: UIBackgroundTaskIdentifier = .invalid
-        taskID = UIApplication.shared.beginBackgroundTask(withName: name) {
-            Task { @MainActor in
-                activeBackupTask?.cancel()
-                if taskID != .invalid {
-                    UIApplication.shared.endBackgroundTask(taskID)
-                    taskID = .invalid
-                }
-            }
-        }
-        return taskID
-    }
-
-    private func endBackupBackgroundTask(_ taskID: UIBackgroundTaskIdentifier) {
-        guard taskID != .invalid else { return }
-        UIApplication.shared.endBackgroundTask(taskID)
     }
 
     private func resetImportInputs() {
@@ -989,13 +919,6 @@ struct SettingsView: View {
         exportingVault ? String(localized: "正在导出") : String(localized: "正在恢复")
     }
 
-    private func requestTerminateApplication() {
-        UIApplication.shared.perform(#selector(NSXPCConnection.suspend))
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
-            exit(0)
-        }
-    }
-
     private func requestPhotoLibraryAccessForImportCleanupIfNeeded() {
         Task {
             let status = await SystemPhotoLibraryCleanupService.shared.ensureReadWriteAuthorization()
@@ -1009,25 +932,9 @@ struct SettingsView: View {
         }
     }
 
-    private func binding(for prompt: SettingsAuthPrompt) -> Binding<String> {
-        switch prompt {
-        case .privacy:
-            return $privacyAuthPassword
-        case .export:
-            return $exportAuthPassword
-        case .import:
-            return $importAuthPassword
-        }
-    }
-
     private func cancelAuthPrompt(_ prompt: SettingsAuthPrompt) {
-        switch prompt {
-        case .privacy:
-            privacyAuthPassword = ""
-        case .export:
-            exportAuthPassword = ""
-        case .import:
-            importAuthPassword = ""
+        authPassword = ""
+        if prompt == .import {
             selectedImportURLs = []
         }
         activeAuthPrompt = nil
@@ -1035,14 +942,25 @@ struct SettingsView: View {
 
     private func confirmAuthPrompt(_ prompt: SettingsAuthPrompt) {
         activeAuthPrompt = nil
-        switch prompt {
-        case .privacy:
-            authenticateForPrivacySettings()
-        case .export:
-            authenticateForExport()
-        case .import:
-            authenticateForImport()
+        authenticate(for: prompt)
+    }
+}
+
+private final class BackupBackgroundTaskToken {
+    private var taskID: UIBackgroundTaskIdentifier = .invalid
+
+    init(name: String, onExpire: @escaping () -> Void) {
+        taskID = UIApplication.shared.beginBackgroundTask(withName: name) { [weak self] in
+            onExpire()
+            self?.end()
         }
+    }
+
+    func end() {
+        guard taskID != .invalid else { return }
+        let id = taskID
+        taskID = .invalid
+        UIApplication.shared.endBackgroundTask(id)
     }
 }
 
@@ -1065,8 +983,12 @@ private struct LegalInformationView: View {
                 Text(String(localized: "请务必定期使用\u{201C}导出备份\u{201D}功能生成加密的 .vault 文件并妥善保存。备份文件的安全性及保存情况由用户自行负责。"))
             }
             MacInformationSection(String(localized: "正式条款")) {
-                Link(String(localized: "隐私政策 (Privacy Policy)"), destination: URL(string: AppMetadata.privacyPolicyURLString)!)
-                Link(String(localized: "标准用户协议 (EULA)"), destination: URL(string: AppMetadata.standardEULAURLString)!)
+                if let privacyURL = URL(string: AppMetadata.privacyPolicyURLString) {
+                    Link(String(localized: "隐私政策 (Privacy Policy)"), destination: privacyURL)
+                }
+                if let eulaURL = URL(string: AppMetadata.standardEULAURLString) {
+                    Link(String(localized: "标准用户协议 (EULA)"), destination: eulaURL)
+                }
                 Text(String(localized: "一旦您下载、安装或开始使用本应用，即视为您已充分阅读、理解并同意接受上述隐私政策与免责声明的所有条款约束。"))
             }
         }
@@ -1085,8 +1007,12 @@ private struct LegalInformationView: View {
                 Text(String(localized: "请务必定期使用\u{201C}导出备份\u{201D}功能生成加密的 .vault 文件并妥善保存。备份文件的安全性及保存情况由用户自行负责。"))
             }
             Section(String(localized: "正式条款")) {
-                Link(String(localized: "隐私政策 (Privacy Policy)"), destination: URL(string: AppMetadata.privacyPolicyURLString)!)
-                Link(String(localized: "标准用户协议 (EULA)"), destination: URL(string: AppMetadata.standardEULAURLString)!)
+                if let privacyURL = URL(string: AppMetadata.privacyPolicyURLString) {
+                    Link(String(localized: "隐私政策 (Privacy Policy)"), destination: privacyURL)
+                }
+                if let eulaURL = URL(string: AppMetadata.standardEULAURLString) {
+                    Link(String(localized: "标准用户协议 (EULA)"), destination: eulaURL)
+                }
                 Text(String(localized: "一旦您下载、安装或开始使用本应用，即视为您已充分阅读、理解并同意接受上述隐私政策与免责声明的所有条款约束。"))
             }
         }

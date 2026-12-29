@@ -128,6 +128,7 @@ final class MediaViewerController: UIViewController {
     }
 
     deinit {
+        hideControlsWorkItem?.cancel()
         if let captureObserver {
             NotificationCenter.default.removeObserver(captureObserver)
         }
@@ -231,7 +232,7 @@ final class MediaViewerController: UIViewController {
         )
         livePhotoBadge.isUserInteractionEnabled = false
         livePhotoBadge.alpha = 0
-        view.addSubview(livePhotoBadge)
+        view.insertSubview(livePhotoBadge, belowSubview: privacyOverlay)
 
         bottomScrubber.allowsSeeking = provider.supportsSecureSeeking
         bottomScrubber.onScrubBegan = { [weak self] in
@@ -666,9 +667,10 @@ final class MediaViewerController: UIViewController {
         })
         if exportItem != nil {
             sheet.addAction(UIAlertAction(title: String(localized: "导出"), style: .default) { [weak self] _ in
-                guard let self, let exported = self.exportItem?(item) else { return }
+                guard let self else { return }
                 self.isMenuVisible = false
                 self.scheduleHideControlsIfNeeded(reset: true)
+                guard let exported = self.exportItem?(item) else { return }
                 let items = [exported]
                 let activity = UIActivityViewController(
                     activityItems: exported.allURLs,
@@ -875,6 +877,9 @@ final class MediaViewerController: UIViewController {
             guard let self else { return }
             self.isKeyboardPaging = false
             guard finished, let page else { return }
+            for case let pagingScroll as UIScrollView in self.pageController.view.subviews {
+                pagingScroll.isScrollEnabled = !page.isImageZoomed
+            }
             self.activate(page, revealControls: false)
         }
     }
@@ -893,27 +898,33 @@ extension MediaViewerController: UIAdaptivePresentationControllerDelegate {
 
 extension MediaViewerController: UIGestureRecognizerDelegate {
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        let ignoredControls = [topOverlay, playbackControls, rateButton, bottomScrubber, detailPanel, detailBackdrop]
+        if let touchedView = touch.view,
+           ignoredControls.contains(where: { touchedView.isDescendant(of: $0) }) {
+            return false
+        }
+
         if gestureRecognizer === pointerPanRecognizer {
             if photoTransitionSource != nil, currentPage?.item.mediaKind != .video { return false }
             return touch.type == .direct
         }
 
-        guard gestureRecognizer === secureOverlayTapRecognizer else { return true }
-        guard let touchedView = touch.view else { return true }
-        let ignoredControls = [topOverlay, playbackControls, rateButton, bottomScrubber, detailPanel, detailBackdrop]
-        return !ignoredControls.contains { touchedView.isDescendant(of: $0) }
+        return true
     }
 
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
-        gestureRecognizer is UIPanGestureRecognizer
+        if gestureRecognizer === pointerPanRecognizer,
+           otherGestureRecognizer.view is UIScrollView {
+            return false
+        }
+        return gestureRecognizer is UIPanGestureRecognizer
     }
 
     func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-        // While an image is zoomed in, let its scroll view own panning so a mouse
-        // or touch left/right drag pans the image instead of being captured by the
-        // viewer's pointer-pan (dismiss / scrub) recognizer.
-        if gestureRecognizer === pointerPanRecognizer, currentPage?.isImageZoomed == true {
-            return false
+        if gestureRecognizer === pointerPanRecognizer {
+            if isDetailVisible || isMenuVisible || isScrubbing || currentPage?.isImageZoomed == true {
+                return false
+            }
         }
         return true
     }

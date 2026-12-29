@@ -959,6 +959,7 @@ private struct LockScreenContent: View {
 
     @State private var iconRotation: Double = 0
     @State private var isAnimatingUnlock = false
+    @State private var unlockAnimationTask: Task<Void, Never>?
 
     private let unlockIconAnimationDuration: Double = 0.3
 
@@ -997,6 +998,14 @@ private struct LockScreenContent: View {
                 pinnedUnlockButton
             }
         }
+        .onChange(of: lockoutMessage) { _, message in
+            if message != nil {
+                unlockAnimationTask?.cancel()
+            }
+        }
+        .onDisappear {
+            unlockAnimationTask?.cancel()
+        }
     }
 
     private var headerSection: some View {
@@ -1034,7 +1043,7 @@ private struct LockScreenContent: View {
                         }
                     }
                     .padding(.horizontal)
-                    .disabled(lockoutMessage != nil || isSubmittingUnlock)
+                    .disabled(lockoutMessage != nil || isSubmittingUnlock || isAnimatingUnlock)
                 } else {
                     NativeNumericPasscodeField(
                         title: "",
@@ -1046,7 +1055,7 @@ private struct LockScreenContent: View {
                         onCompleted: autoSubmitNumericPasscode ? { performUnlockWithIconAnimation() } : nil
                     )
                     .padding(.vertical, 4)
-                    .disabled(lockoutMessage != nil || isSubmittingUnlock)
+                    .disabled(lockoutMessage != nil || isSubmittingUnlock || isAnimatingUnlock)
                 }
 
                 if let message = lockoutMessage ?? errorMessage {
@@ -1122,10 +1131,19 @@ private struct LockScreenContent: View {
             iconRotation += 360
         }
 
-        Task { @MainActor in
-            try? await Task.sleep(nanoseconds: UInt64(unlockIconAnimationDuration * 1_000_000_000))
+        unlockAnimationTask?.cancel()
+        unlockAnimationTask = Task { @MainActor in
+            defer {
+                isAnimatingUnlock = false
+                unlockAnimationTask = nil
+            }
+            do {
+                try await Task.sleep(nanoseconds: UInt64(unlockIconAnimationDuration * 1_000_000_000))
+            } catch {
+                return
+            }
+            guard !Task.isCancelled else { return }
             action()
-            isAnimatingUnlock = false
         }
     }
 }

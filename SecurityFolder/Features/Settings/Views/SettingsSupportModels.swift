@@ -63,14 +63,12 @@ struct BackupResultAlert: Identifiable {
     let title: String
     let message: String
     let dismissTitle: String
-    let shouldTerminateApplication: Bool
 
     static func failure(title: String, message: String) -> BackupResultAlert {
         BackupResultAlert(
             title: title,
             message: message,
-            dismissTitle: String(localized: "确认"),
-            shouldTerminateApplication: false
+            dismissTitle: String(localized: "确认")
         )
     }
 
@@ -128,8 +126,7 @@ struct BackupResultAlert: Identifiable {
             message: advancedProtectionMessage.isEmpty
                 ? baseMessage
                 : baseMessage + "\n\n" + advancedProtectionMessage,
-            dismissTitle: String(localized: "确认"),
-            shouldTerminateApplication: false
+            dismissTitle: String(localized: "确认")
         )
     }
 
@@ -137,22 +134,19 @@ struct BackupResultAlert: Identifiable {
         BackupResultAlert(
             title: String(localized: "备份已保存"),
             message: String.localizedStringWithFormat(String(localized: "备份已保存，已生成 %lld 个备份文件。"), fileCount),
-            dismissTitle: String(localized: "知道了"),
-            shouldTerminateApplication: false
+            dismissTitle: String(localized: "知道了")
         )
     }
 
     static let exportStopped = BackupResultAlert(
         title: String(localized: "导出已停止"),
         message: String(localized: "导出已取消，未完成的导出文件会自动清理。"),
-        dismissTitle: String(localized: "知道了"),
-        shouldTerminateApplication: false
+        dismissTitle: String(localized: "知道了")
     )
 
     static let importStopped = BackupResultAlert(
         title: String(localized: "恢复已停止"),
         message: String(localized: "恢复已取消，未完成的恢复文件会自动清理。"),
-        dismissTitle: String(localized: "知道了"),
-        shouldTerminateApplication: false
+        dismissTitle: String(localized: "知道了")
     )
 }

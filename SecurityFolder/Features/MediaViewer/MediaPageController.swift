@@ -104,6 +104,10 @@ final class MediaPageController: UIViewController {
         videoController?.skip(by: delta)
     }
 
+    deinit {
+        loadTask?.cancel()
+    }
+
     func cleanup() {
         loadTask?.cancel()
         loadTask = nil
@@ -515,6 +519,11 @@ final class ImagePageController: UIViewController, UIScrollViewDelegate {
         imageView
     }
 
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        setEnclosingPagingEnabled(true)
+    }
+
     func scrollViewDidZoom(_ scrollView: UIScrollView) {
         centerImage()
         // While zoomed in, hand horizontal drags to the image (pan) instead of
@@ -616,6 +625,14 @@ final class VideoPageController: UIViewController {
 
     private(set) var state = VideoPlaybackState() {
         didSet { onPlaybackStateChanged?() }
+    }
+
+    deinit {
+        rewindTimer?.invalidate()
+        if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
+        if let interruptionObserver { NotificationCenter.default.removeObserver(interruptionObserver) }
+        if let routeChangeObserver { NotificationCenter.default.removeObserver(routeChangeObserver) }
+        if let timeObserverToken { player?.removeTimeObserver(timeObserverToken) }
     }
 
     override func viewDidLoad() {
@@ -745,7 +762,7 @@ final class VideoPageController: UIViewController {
             state.didFinish = true
         } else {
             state.didFinish = false
-            if state.isPlaying {
+            if state.isPlaying, !isRewinding {
                 player.playImmediately(atRate: basePlaybackRate)
             }
         }
@@ -757,7 +774,7 @@ final class VideoPageController: UIViewController {
 
     func cyclePlaybackRate() {
         let rates: [Float] = [0.5, 1, 1.5, 2]
-        let nextRate = rates.first { $0 > basePlaybackRate + 0.01 } ?? 1
+        let nextRate = rates.first { $0 > basePlaybackRate + 0.01 } ?? rates[0]
         basePlaybackRate = nextRate
         state.playbackRate = Double(nextRate)
         if state.isPlaying, !isFastForwarding {

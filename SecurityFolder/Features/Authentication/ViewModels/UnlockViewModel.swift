@@ -164,7 +164,6 @@ final class UnlockViewModel: ObservableObject {
 
     func finishBiometricOnboarding(enabled: Bool, using session: AppSessionViewModel) {
         onboardingBiometricsEnabled = enabled
-        session.setBiometricUnlockEnabled(enabled)
         stage = .onboardingSecondSpace
         errorMessage = nil
     }

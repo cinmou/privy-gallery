@@ -164,7 +164,7 @@ final class PrivacyWindowAnchor: UIView {
             coverWindow = nil
             return
         }
-        let useCameraDisguiseCover = (cameraDisguiseEnabled || forceCameraDisguiseForCurrentLock || session.forceCameraDisguiseForCurrentLock) && !isCaptured
+        let useCameraDisguiseCover = (cameraDisguiseEnabled || forceCameraDisguiseForCurrentLock) && !isCaptured
         let coverContent = PrivacyCoverContent(
             isCaptured: isCaptured,
             isCameraDisguise: useCameraDisguiseCover
@@ -232,6 +232,10 @@ final class PrivacyWindowAnchor: UIView {
         coverWindow?.isHidden = true
         coverWindow = nil
         observedScene = nil
+    }
+
+    deinit {
+        detach()
     }
 }
 

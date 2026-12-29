@@ -176,13 +176,6 @@ final class EncryptedMetadataStore {
             )
         }
 
-        let itemsByAlbumID = Dictionary(grouping: items.flatMap { item in
-            item.albums.map { ($0.id, item) }
-        }, by: \.0)
-        for album in uniqueAlbums {
-            album.items = itemsByAlbumID[album.id]?.map(\.1) ?? []
-        }
-
         let snapshot = SpaceMetadataSnapshot(albums: normalizedAlbums(uniqueAlbums, for: space), items: items)
         return (snapshot, didRewriteSpacePrefix)
     }

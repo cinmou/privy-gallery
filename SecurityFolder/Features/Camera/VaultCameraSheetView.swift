@@ -522,6 +522,7 @@ struct VaultCameraSheetView: View {
                 UIImpactFeedbackGenerator(style: .medium).impactOccurred()
                 controller.toggleVideoRecording()
             } else {
+                guard !hasReservedVideoQuota else { return }
                 guard viewModel.reserveCaptureQuotaSlot() else {
                     showingQuotaAlert = true
                     return

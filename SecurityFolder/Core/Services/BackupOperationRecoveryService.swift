@@ -16,7 +16,7 @@ nonisolated final class BackupOperationRecoveryService: @unchecked Sendable {
             let record = BackupOperationRecord(
                 kind: .export,
                 phase: .writingArchive,
-                cleanupPaths: [partialArchiveURL.path()],
+                cleanupPaths: [partialArchiveURL.path(percentEncoded: false)],
                 startedAt: .now
             )
             removeCleanupLog()
@@ -29,7 +29,7 @@ nonisolated final class BackupOperationRecoveryService: @unchecked Sendable {
             let record = BackupOperationRecord(
                 kind: .importOperation,
                 phase: .restoringFiles,
-                cleanupPaths: [stagingDirectoryURL.path()],
+                cleanupPaths: [stagingDirectoryURL.path(percentEncoded: false)],
                 startedAt: .now
             )
             removeCleanupLog()
@@ -41,14 +41,14 @@ nonisolated final class BackupOperationRecoveryService: @unchecked Sendable {
         guard !fileURLs.isEmpty else { return }
         queue.sync {
             guard let record = loadRecord(), record.kind == .export else { return }
-            appendCleanupPaths(fileURLs.map { $0.path() })
+            appendCleanupPaths(fileURLs.map { $0.path(percentEncoded: false) })
         }
     }
 
     func registerImportedFileForCleanup(_ fileURL: URL) {
         queue.sync {
             guard let record = loadRecord(), record.kind == .importOperation else { return }
-            appendCleanupPaths([fileURL.path()])
+            appendCleanupPaths([fileURL.path(percentEncoded: false)])
         }
     }
 
@@ -138,7 +138,7 @@ nonisolated final class BackupOperationRecoveryService: @unchecked Sendable {
         ]
 
         staleDirectories.forEach { directoryURL in
-            guard fileManager.fileExists(atPath: directoryURL.path()) else { return }
+            guard fileManager.fileExists(atPath: directoryURL.path(percentEncoded: false)) else { return }
             let contents = (try? fileManager.contentsOfDirectory(at: directoryURL, includingPropertiesForKeys: nil)) ?? []
             for url in contents {
                 try? fileManager.removeItem(at: url)
@@ -204,10 +204,10 @@ nonisolated final class BackupOperationRecoveryService: @unchecked Sendable {
         }
 
         var directoryURL = applicationSupportURL.appendingPathComponent("BackupRecovery", isDirectory: true)
-        if !fileManager.fileExists(atPath: directoryURL.path()) {
+        if !fileManager.fileExists(atPath: directoryURL.path(percentEncoded: false)) {
             try? fileManager.createDirectory(at: directoryURL, withIntermediateDirectories: true)
         }
-        try? fileManager.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: directoryURL.path())
+        try? fileManager.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: directoryURL.path(percentEncoded: false))
         var resourceValues = URLResourceValues()
         resourceValues.isExcludedFromBackup = true
         try? directoryURL.setResourceValues(resourceValues)
@@ -244,7 +244,7 @@ nonisolated final class BackupOperationRecoveryService: @unchecked Sendable {
 
     private func removeRecord() {
         cachedRecord = nil
-        guard let recordURL, fileManager.fileExists(atPath: recordURL.path()) else { return }
+        guard let recordURL, fileManager.fileExists(atPath: recordURL.path(percentEncoded: false)) else { return }
         try? fileManager.removeItem(at: recordURL)
     }
 
@@ -254,7 +254,7 @@ nonisolated final class BackupOperationRecoveryService: @unchecked Sendable {
         guard !safePaths.isEmpty else { return }
         let payload = safePaths.joined(separator: "\n") + "\n"
         guard let data = payload.data(using: .utf8) else { return }
-        if !fileManager.fileExists(atPath: cleanupLogURL.path()) {
+        if !fileManager.fileExists(atPath: cleanupLogURL.path(percentEncoded: false)) {
             try? data.write(to: cleanupLogURL, options: [.atomic, .completeFileProtection])
             return
         }
@@ -275,7 +275,7 @@ nonisolated final class BackupOperationRecoveryService: @unchecked Sendable {
     }
 
     private func removeCleanupLog() {
-        guard let cleanupLogURL, fileManager.fileExists(atPath: cleanupLogURL.path()) else { return }
+        guard let cleanupLogURL, fileManager.fileExists(atPath: cleanupLogURL.path(percentEncoded: false)) else { return }
         try? fileManager.removeItem(at: cleanupLogURL)
     }
 }

@@ -61,7 +61,7 @@ struct DisguiseCameraView: View {
                 Task {
                     await startCameraIfNeeded()
                 }
-            } else if newPhase == .background || (!isRequestingPhotoPermission && controller.authorizationState == .authorized) {
+            } else if newPhase == .background || (!isRequestingPhotoPermission && !controller.isRequestingAudioPermission && controller.authorizationState == .authorized) {
                 controller.stop(discardActiveRecording: true)
             }
         }
@@ -842,6 +842,8 @@ private struct DisguiseCapturedItemPage: View {
 
     @State private var player: AVPlayer?
     @State private var isLoadingVideo = false
+    @State private var videoRequestID: PHImageRequestID?
+    @State private var isDisappeared = false
 
     var body: some View {
         ZStack {
@@ -902,7 +904,16 @@ private struct DisguiseCapturedItemPage: View {
                 }
             }
         }
+        .onAppear {
+            isDisappeared = false
+        }
         .onDisappear {
+            isDisappeared = true
+            if let videoRequestID {
+                PHImageManager.default().cancelImageRequest(videoRequestID)
+                self.videoRequestID = nil
+            }
+            isLoadingVideo = false
             player?.pause()
             player = nil
         }
@@ -924,10 +935,11 @@ private struct DisguiseCapturedItemPage: View {
         options.isNetworkAccessAllowed = false
         options.deliveryMode = .highQualityFormat
 
-        PHImageManager.default().requestPlayerItem(forVideo: asset, options: options) { playerItem, _ in
+        videoRequestID = PHImageManager.default().requestPlayerItem(forVideo: asset, options: options) { playerItem, _ in
             Task { @MainActor in
+                videoRequestID = nil
                 isLoadingVideo = false
-                guard let playerItem else { return }
+                guard !isDisappeared, let playerItem else { return }
                 let newPlayer = AVPlayer(playerItem: playerItem)
                 player = newPlayer
                 newPlayer.play()

@@ -9,6 +9,12 @@ final class ShareViewController: UIViewController {
     private var selectedSpace: SharedImportSpace = .spaceA
     private var supportedAttachments: [ShareAttachment] = []
     private var isSaving = false
+    private var previewTask: Task<Void, Never>?
+    private var enqueuedAttachmentIndices: Set<Int> = []
+
+    deinit {
+        previewTask?.cancel()
+    }
 
     private let titleLabel = UILabel()
     private let subtitleLabel = UILabel()
@@ -25,7 +31,6 @@ final class ShareViewController: UIViewController {
         selectedSpace = .spaceA
         supportedAttachments = inputAttachments().compactMap(ShareAttachment.init(provider:))
         configureView()
-        normalizeSelectedSpace()
         refreshContent()
         loadPreviews()
     }
@@ -140,43 +145,46 @@ final class ShareViewController: UIViewController {
     }
 
     private func refreshContent() {
-        normalizeSelectedSpace()
+        let state = store.appState
+        normalizeSelectedSpace(using: state)
         subtitleLabel.text = String.localizedStringWithFormat(String(localized: "%lld 个照片或视频"), Int64(supportedAttachments.count))
-        destinationButton.setTitle(destinationTitle(), for: .normal)
-        destinationButton.isEnabled = store.appState.availableSpaces.count > 1 && !isSaving
-        saveButton.isEnabled = !supportedAttachments.isEmpty && !isSaving
+        destinationButton.setTitle(destinationTitle(using: state), for: .normal)
+        destinationButton.isEnabled = state.availableSpaces.count > 1 && !isSaving
+        let exceedsBatchLimit = supportedAttachments.count > SharedImportConstants.shareExtensionBatchLimit
+        saveButton.isEnabled = !supportedAttachments.isEmpty && !exceedsBatchLimit && !isSaving
         cancelButton.isEnabled = !isSaving
 
         if supportedAttachments.isEmpty {
             statusLabel.text = String(localized: "没有读取到可导入的照片或视频。")
-        } else if supportedAttachments.count > SharedImportConstants.shareExtensionBatchLimit {
+        } else if exceedsBatchLimit {
             statusLabel.text = String.localizedStringWithFormat(
                 String(localized: "一次最多只能导入 %lld 个项目。"),
                 Int64(SharedImportConstants.shareExtensionBatchLimit)
             )
         } else {
-            statusLabel.text = store.appState.availableSpaces.count > 1
+            statusLabel.text = state.availableSpaces.count > 1
                 ? String(localized: "请选择要保存的空间。")
                 : String.localizedStringWithFormat(
                     String(localized: "将保存到 %@。"),
-                    store.appState.displayName(for: .spaceA)
+                    state.displayName(for: .spaceA)
                 )
         }
     }
 
-    private func destinationTitle() -> String {
-        let name = store.appState.displayName(for: selectedSpace)
-        return store.appState.availableSpaces.count > 1 ? "\(name) 〉" : name
+    private func destinationTitle(using state: SharedImportAppState) -> String {
+        let name = state.displayName(for: selectedSpace)
+        return state.availableSpaces.count > 1 ? "\(name) 〉" : name
     }
 
-    private func normalizeSelectedSpace() {
-        guard store.appState.canUse(selectedSpace) else {
+    private func normalizeSelectedSpace(using state: SharedImportAppState) {
+        guard state.canUse(selectedSpace) else {
             selectedSpace = .spaceA
             return
         }
     }
 
     private func loadPreviews() {
+        previewTask?.cancel()
         previewStackView.arrangedSubviews.forEach { view in
             previewStackView.removeArrangedSubview(view)
             view.removeFromSuperview()
@@ -189,10 +197,11 @@ final class ShareViewController: UIViewController {
             return thumbnailView
         }
 
-        Task { [weak self] in
+        previewTask = Task { [weak self] in
             for (attachment, thumbnailView) in zip(attachments, thumbnailViews) {
                 guard self != nil, !Task.isCancelled else { break }
                 let image = try? await attachment.loadThumbnail()
+                guard !Task.isCancelled else { break }
                 await MainActor.run {
                     thumbnailView.imageView.image = image
                 }
@@ -223,24 +232,27 @@ final class ShareViewController: UIViewController {
     }
 
     @objc private func cancelTapped() {
+        previewTask?.cancel()
         extensionContext?.cancelRequest(withError: NSError(domain: "Share", code: NSUserCancelledError))
     }
 
     @objc private func saveTapped() {
+        let remainingCount = supportedAttachments.count - enqueuedAttachmentIndices.count
         do {
-            try store.validateCanAccept(itemCount: supportedAttachments.count, into: selectedSpace)
+            try store.validateCanAccept(itemCount: remainingCount, into: selectedSpace)
         } catch {
             presentError(error.localizedDescription)
             return
         }
 
+        previewTask?.cancel()
         isSaving = true
         activityIndicator.startAnimating()
         refreshContent()
 
         Task {
             do {
-                for attachment in supportedAttachments {
+                for (index, attachment) in supportedAttachments.enumerated() where !enqueuedAttachmentIndices.contains(index) {
                     let media = try await attachment.loadTemporaryMedia()
                     defer {
                         try? FileManager.default.removeItem(at: media.fileURL)
@@ -255,6 +267,7 @@ final class ShareViewController: UIViewController {
                         space: selectedSpace,
                         companionFileURL: media.companionVideoURL
                     )
+                    enqueuedAttachmentIndices.insert(index)
                 }
                 await MainActor.run {
                     extensionContext?.completeRequest(returningItems: [], completionHandler: nil)
@@ -457,7 +470,7 @@ private struct ShareAttachment {
                     if !outputExtension.isEmpty {
                         destinationURL.appendPathExtension(outputExtension)
                     }
-                    if FileManager.default.fileExists(atPath: destinationURL.path()) {
+                    if FileManager.default.fileExists(atPath: destinationURL.path(percentEncoded: false)) {
                         try FileManager.default.removeItem(at: destinationURL)
                     }
                     try FileManager.default.copyItem(at: url, to: destinationURL)

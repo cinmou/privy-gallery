@@ -70,11 +70,6 @@ struct PrivacySecuritySettingsView: View {
             guard !Task.isCancelled, !privacySettingsGuideShown else { return }
             showingGuideAlert = true
         }
-        .onChange(of: showingGuideAlert) { oldValue, newValue in
-            if oldValue && !newValue {
-                privacySettingsGuideShown = true
-            }
-        }
         .onReceive(NotificationCenter.default.publisher(for: .vaultDidLock)) { _ in
             showingGuideAlert = false
         }
@@ -659,12 +654,10 @@ private struct SpaceSettingsView: View {
             showingDeleteSpaceConfirmationAlert = false
         }
         .sheet(isPresented: $showingDirectSecondSpaceSetup) {
-            NavigationStack {
-                SecondSpaceSetupView(session: session) {
-                    showingDirectSecondSpaceSetup = false
-                    reloadSpaceSettingsState()
-                    completionAlert = SettingsCompletionAlert(message: String(localized: "第二空间创建完成"))
-                }
+            SecondSpaceSetupView(session: session) {
+                showingDirectSecondSpaceSetup = false
+                reloadSpaceSettingsState()
+                completionAlert = SettingsCompletionAlert(message: String(localized: "第二空间创建完成"))
             }
         }
         .sheet(isPresented: $showingDeleteSpacePasscodePrompt, onDismiss: handleDeletePasscodeSheetDismissed) {
@@ -1607,6 +1600,10 @@ private struct CoercionPasscodeSetupView: View {
                 startConsentCountdown()
                 draft.reset(kind: resolvedKind)
             }
+            .onDisappear {
+                progressTask?.cancel()
+                progressTask = nil
+            }
             .onChange(of: stage) { _, _ in
                 if stage == .warningOne || stage == .warningTwo {
                     startConsentCountdown()
@@ -1691,12 +1688,13 @@ private struct CoercionPasscodeSetupView: View {
 
         progressTask = Task {
             for step in (0..<10).reversed() {
-                try? await Task.sleep(nanoseconds: 1_000_000_000)
-                if !Task.isCancelled {
-                    await MainActor.run {
-                        remainingSeconds = step
-                    }
+                do {
+                    try await Task.sleep(for: .seconds(1))
+                } catch {
+                    return
                 }
+                guard !Task.isCancelled else { return }
+                remainingSeconds = step
             }
         }
     }

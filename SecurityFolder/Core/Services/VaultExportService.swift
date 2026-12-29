@@ -355,13 +355,13 @@ nonisolated struct VaultExportService: Sendable {
 
         let itemRecords = try items.map { item -> VaultBackupItemPayload in
             let sourceURL = mediaStorage.fileURL(for: item.relativePath)
-            guard fileManager.fileExists(atPath: sourceURL.path()) else {
+            guard fileManager.fileExists(atPath: sourceURL.path(percentEncoded: false)) else {
                 throw VaultExportError.missingSourceFile(item.relativePath)
             }
             let byteCount = try cryptoService.plaintextByteCount(forEncryptedFileAt: sourceURL)
             let companionBlobEntry = try item.livePhotoCompanionRelativePath.flatMap { companionPath -> VaultBackupBlobEntry? in
                 let companionURL = mediaStorage.fileURL(for: companionPath)
-                guard fileManager.fileExists(atPath: companionURL.path()) else { return nil }
+                guard fileManager.fileExists(atPath: companionURL.path(percentEncoded: false)) else { return nil }
                 return VaultBackupBlobEntry(
                     relativePath: companionPath,
                     sourceDomain: .livePhotoCompanion,
@@ -404,7 +404,7 @@ nonisolated struct VaultExportService: Sendable {
             guard !isSystemAlbum(kindRawValue: album.kindRawValue),
                   let coverPath = album.coverImageRelativePath else { continue }
             let coverURL = mediaStorage.fileURL(for: coverPath)
-            guard fileManager.fileExists(atPath: coverURL.path()) else { continue }
+            guard fileManager.fileExists(atPath: coverURL.path(percentEncoded: false)) else { continue }
             coverBlobsByAlbumID[album.id.uuidString] = VaultBackupBlobEntry(
                 relativePath: coverPath,
                 sourceDomain: .albumCover,
@@ -521,17 +521,17 @@ nonisolated struct VaultExportService: Sendable {
         to archiveURL: URL,
         onProgress: ((_ completedBytes: Int64, _ totalBytes: Int64) -> Void)? = nil
     ) throws {
-        if fileManager.fileExists(atPath: archiveURL.path()) {
+        if fileManager.fileExists(atPath: archiveURL.path(percentEncoded: false)) {
             try fileManager.removeItem(at: archiveURL)
         }
         guard fileManager.createFile(
-            atPath: archiveURL.path(),
+            atPath: archiveURL.path(percentEncoded: false),
             contents: nil,
             attributes: [.protectionKey: FileProtectionType.complete]
         ) else {
             throw VaultExportError.failedToCreateBackupFile
         }
-        try? fileManager.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: archiveURL.path())
+        try? fileManager.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: archiveURL.path(percentEncoded: false))
         let outputHandle = try FileHandle(forWritingTo: archiveURL)
         defer {
             try? outputHandle.close()
@@ -559,7 +559,7 @@ nonisolated struct VaultExportService: Sendable {
             try outputHandle.write(contentsOf: data(from: UInt64(blobEntry.byteCount)))
 
             let sourceURL = mediaStorage.fileURL(for: blobEntry.relativePath)
-            guard fileManager.fileExists(atPath: sourceURL.path()) else {
+            guard fileManager.fileExists(atPath: sourceURL.path(percentEncoded: false)) else {
                 throw VaultExportError.missingSourceFile(blobEntry.relativePath)
             }
             #if DEBUG
@@ -628,7 +628,7 @@ nonisolated struct VaultExportService: Sendable {
 
         let outputDirectory = preferredOutputURL.deletingLastPathComponent()
         #if DEBUG
-        VaultTransferLog.mark("export.encrypt.partial.parent.exists", "index=\(part.partIndex + 1) exists=\(fileManager.fileExists(atPath: outputDirectory.path()))")
+        VaultTransferLog.mark("export.encrypt.partial.parent.exists", "index=\(part.partIndex + 1) exists=\(fileManager.fileExists(atPath: outputDirectory.path(percentEncoded: false)))")
         #endif
         do {
             try fileManager.createDirectory(at: outputDirectory, withIntermediateDirectories: true)
@@ -649,7 +649,7 @@ nonisolated struct VaultExportService: Sendable {
         #if DEBUG
         VaultTransferLog.mark(
             "export.encrypt.output.open.begin",
-            "index=\(part.partIndex + 1) parentExists=\(fileManager.fileExists(atPath: outputDirectory.path())) parentItems=\(debugDirectoryItemCount(outputDirectory))"
+            "index=\(part.partIndex + 1) parentExists=\(fileManager.fileExists(atPath: outputDirectory.path(percentEncoded: false))) parentItems=\(debugDirectoryItemCount(outputDirectory))"
         )
         #endif
         do {
@@ -658,7 +658,7 @@ nonisolated struct VaultExportService: Sendable {
             #if DEBUG
             VaultTransferLog.mark(
                 "export.error",
-                "stage=encryptOpenOutput index=\(part.partIndex + 1) parentExists=\(fileManager.fileExists(atPath: outputDirectory.path())) parentItems=\(debugDirectoryItemCount(outputDirectory)) \(debugErrorDetails(error))"
+                "stage=encryptOpenOutput index=\(part.partIndex + 1) parentExists=\(fileManager.fileExists(atPath: outputDirectory.path(percentEncoded: false))) parentItems=\(debugDirectoryItemCount(outputDirectory)) \(debugErrorDetails(error))"
             )
             #endif
             throw error
@@ -671,7 +671,7 @@ nonisolated struct VaultExportService: Sendable {
         #if DEBUG
         VaultTransferLog.mark(
             "export.encrypt.output.open.done",
-            "index=\(part.partIndex + 1) parentExists=\(fileManager.fileExists(atPath: outputDirectory.path())) partialExists=\(fileManager.fileExists(atPath: output?.url.path ?? "")) identity=\(debugIdentityComparison(for: output))"
+            "index=\(part.partIndex + 1) parentExists=\(fileManager.fileExists(atPath: outputDirectory.path(percentEncoded: false))) partialExists=\(fileManager.fileExists(atPath: output?.url.path ?? "")) identity=\(debugIdentityComparison(for: output))"
         )
         #endif
 
@@ -810,19 +810,18 @@ nonisolated struct VaultExportService: Sendable {
             throw error
         }
 
-        let fdSizeAfterClose = fileSize(forDescriptor: outputDescriptor)
         let partialSize = sourceFileSize(at: openedOutput.url)
         #if DEBUG
         VaultTransferLog.mark(
             "export.encrypt.finish",
-            "index=\(part.partIndex + 1) chunks=\(chunkIndex) fdBytesBeforeClose=\(fdSizeBeforeClose) fdBytesAfterClose=\(fdSizeAfterClose) pathBytesBeforeClose=\(pathSizeBeforeClose) partialBytes=\(partialSize) identity=\(debugIdentityComparison(forURL: openedOutput.url, fdIdentity: openedOutput.identity))"
+            "index=\(part.partIndex + 1) chunks=\(chunkIndex) fdBytesBeforeClose=\(fdSizeBeforeClose) pathBytesBeforeClose=\(pathSizeBeforeClose) partialBytes=\(partialSize) identity=\(debugIdentityComparison(forURL: openedOutput.url, fdIdentity: openedOutput.identity))"
         )
         #endif
         guard partialSize > 0 else {
             #if DEBUG
             VaultTransferLog.mark(
                 "export.error",
-                "stage=encryptFinish index=\(part.partIndex + 1) reason=missingOrEmptyPartial fdBytesBeforeClose=\(fdSizeBeforeClose) fdBytesAfterClose=\(fdSizeAfterClose) pathBytesBeforeClose=\(pathSizeBeforeClose) bytes=\(partialSize) identity=\(debugIdentityComparison(forURL: openedOutput.url, fdIdentity: openedOutput.identity))"
+                "stage=encryptFinish index=\(part.partIndex + 1) reason=missingOrEmptyPartial fdBytesBeforeClose=\(fdSizeBeforeClose) pathBytesBeforeClose=\(pathSizeBeforeClose) bytes=\(partialSize) identity=\(debugIdentityComparison(forURL: openedOutput.url, fdIdentity: openedOutput.identity))"
             )
             #endif
             throw VaultExportError.failedToCreateBackupFile
@@ -843,7 +842,7 @@ nonisolated struct VaultExportService: Sendable {
             throw VaultExportError.failedToCreateBackupFile
         }
         try fileManager.createDirectory(at: finalURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-        if fileManager.fileExists(atPath: finalURL.path()) {
+        if fileManager.fileExists(atPath: finalURL.path(percentEncoded: false)) {
             try fileManager.removeItem(at: finalURL)
         }
         #if DEBUG
@@ -864,7 +863,7 @@ nonisolated struct VaultExportService: Sendable {
         VaultTransferLog.mark("export.part.protection.begin", "index=\(partIndex + 1)")
         #endif
         do {
-            try fileManager.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: finalURL.path())
+            try fileManager.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: finalURL.path(percentEncoded: false))
             #if DEBUG
             VaultTransferLog.mark("export.part.protection.finish", "index=\(partIndex + 1)")
             #endif
@@ -1106,7 +1105,7 @@ nonisolated struct VaultExportService: Sendable {
     }
 
     nonisolated private func debugDirectoryItemCount(_ directoryURL: URL) -> Int {
-        ((try? fileManager.contentsOfDirectory(atPath: directoryURL.path())) ?? []).count
+        ((try? fileManager.contentsOfDirectory(atPath: directoryURL.path(percentEncoded: false))) ?? []).count
     }
 
     nonisolated private func debugErrorDetails(_ error: Error) -> String {
@@ -1160,7 +1159,7 @@ nonisolated struct VaultExportService: Sendable {
 
     private func availableURL(for filename: String, in directoryURL: URL) -> URL {
         let baseURL = directoryURL.appendingPathComponent(filename)
-        guard fileManager.fileExists(atPath: baseURL.path()) else {
+        guard fileManager.fileExists(atPath: baseURL.path(percentEncoded: false)) else {
             return baseURL
         }
 
@@ -1170,7 +1169,7 @@ nonisolated struct VaultExportService: Sendable {
         while true {
             let candidateName = "\(baseName) \(index).\(pathExtension)"
             let candidateURL = directoryURL.appendingPathComponent(candidateName)
-            if !fileManager.fileExists(atPath: candidateURL.path()) {
+            if !fileManager.fileExists(atPath: candidateURL.path(percentEncoded: false)) {
                 return candidateURL
             }
             index += 1
